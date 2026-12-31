@@ -8,6 +8,7 @@ so a change is never skipped silently.
 """
 import hashlib, re, shutil, sys
 from pathlib import Path
+import corrections
 
 src, out = Path(sys.argv[1]).resolve(), Path(__file__).resolve().parent.parent / 'docs'
 
@@ -87,6 +88,9 @@ with (out / 'public.js').open('a', encoding='utf-8') as f:
 # The "How to use" guide. It runs last, when the page it explains is in place.
 shutil.copyfile(Path(__file__).resolve().parent.parent / 'site' / 'guide.js', out / 'guide.js')
 html = swap(html, '<script src="app.js"></script>', '<script src="app.js"></script><script src="guide.js"></script>')
+
+# "Suggest a correction" and the Changes page.
+html = corrections.add(html, out)
 
 # Browsers keep files for ten minutes, so a visitor could get a new page with old code. A version made from the
 # code and data goes on every address the page loads them from, so they always change together.
