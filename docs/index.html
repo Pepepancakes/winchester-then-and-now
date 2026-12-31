@@ -4,7 +4,7 @@
 <meta name="description" content="An interactive Civil War map of Winchester, Virginia. Type a local address or tap the map to see what happened near it, click a unit or a cannon battery for its commander, strength and losses, watch seven engagements unfold step by step with moving units, drag a timeline from 1861 to 1865 while the page changes color with whichever army held the town, follow guided stories stop by stop with narration read aloud. A 3D view lets you fly over the hills or stand on the ground at any address while small soldiers and firing cannons move through each battle. A 1860s landscape rebuilds the woods, farms, fences, forts, courthouse, churches and streets of the wartime town, with a button to compare then and now, and wartime sketches by Alfred Waud and Edwin Forbes appear with the moments they show. Shaded relief map and 3D terrain with army movements, three wartime maps to fade over today's streets, linked sources, a history atlas and battlefield guide.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&family=Zilla+Slab:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="leaflet.css?v=ee681d4c00">
+<link rel="stylesheet" href="leaflet.css?v=64281171ea">
 <style>
 :root{color-scheme:light dark;--paper:light-dark(#fff,#1b2024);--ink:light-dark(#1a2126,#eef1ee);--soft:light-dark(#56616a,#a9b4b8);--line:light-dark(#d6dbd8,#38424a);--u:#23508f;--c:#a33a34;--n:#66675a;--ut:light-dark(#23508f,#9dc0f5);--ct:light-dark(#a33a34,#f2a49c);--hold:var(--c);--slab:"Zilla Slab",Rockwell,Georgia,serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -130,7 +130,10 @@ dialog h2{font:600 26px/1.1 var(--slab);margin:0 0 10px}dialog button{height:44p
  .leaflet-control-attribution{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-delay:0s!important;transition:none!important}}
-#proto{border:1.5px solid #fff;border-radius:99px;background:none;color:#fff;font:600 14px/1 "Public Sans",sans-serif;padding:7px 12px;flex:none}#proto:hover{background:#fff3}#protonote{border-left:4px solid #f5c542;padding-left:12px}
+#proto{border:1.5px solid #fff;border-radius:99px;background:none;color:#fff;font:600 14px/1 "Public Sans",sans-serif;padding:7px 12px;flex:none}#proto:hover{background:#fff3}
+#protodlg{max-width:440px}#protodlg p{margin:0 0 16px}#protodlg .row{display:flex;flex-wrap:wrap;gap:10px;margin:0}dialog #protomore{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+dialog .x{position:sticky;top:-10px;float:right;margin:-10px -10px 0 10px;width:44px;padding:0;border-radius:50%;font-size:24px;line-height:1;z-index:1}
+#dlg{padding-right:66px}#dlg .x{margin-right:-54px}
 @media(max-width:820px){header{flex-wrap:wrap}#proto{font-size:12px;padding:5px 9px}}
 </style></head><body>
 <div id="app">
@@ -153,7 +156,10 @@ dialog h2{font:600 26px/1.1 var(--slab);margin:0 0 10px}dialog button{height:44p
 </div>
 <dialog id="pic" aria-label="Picture"></dialog>
 <dialog id="gal" aria-label="All the pictures"></dialog>
-<dialog id="dlg"><h2>How this map was made</h2><p id="protonote"><b>This map is a prototype.</b> It is still being built, so expect rough edges, changes and mistakes. Some of what it shows is an estimate or a guess, as explained below. Check the linked sources before relying on any detail.</p>
+<dialog id="protodlg" aria-labelledby="protoh"><button class="x" data-shut aria-label="Close">×</button><h2 id="protoh">This map is a prototype</h2>
+<p>It is still being built, so expect rough edges, changes and mistakes. Some of what it shows is an estimate or a guess. Check the linked sources before relying on any detail.</p>
+<p class="row"><button data-shut>Got it</button> <button id="protomore">How this map was made</button></p></dialog>
+<dialog id="dlg"><button class="x" data-shut aria-label="Close">×</button><h2>How this map was made</h2>
 <p>Dates and events come from the National Park Service, Encyclopedia Virginia, the American Battlefield Trust, roadside markers and local history sites. Each card links to its own sources.</p>
 <p><b>Who held the town.</b> The colors follow the longer occupations. Cavalry raids that lasted hours are left out, and sources differ by a day or so on some handovers. From July 1863 to July 1864 neither side stayed long, so that stretch is striped. The tinted outline is today’s city limits, which are much larger than the wartime town.</p>
 <p><b>Battles, step by step.</b> For Third Winchester, most lines come from the Army’s survey, which marks positions with the hour. For Second Winchester, Confederate positions come from Hotchkiss’s 1863 map. The regiments shown in that battle and at Stephenson’s Depot are placed from the commanders’ reports in the Official Records (Hays, Early, Johnson, Steuart, Williams and Walker; Milroy, Elliott, Keifer and Alexander), and Hotchkiss names only one regiment, the 57th North Carolina. Where a report gives a line but not each regiment’s place in it, the regiments are kept together, and a regiment’s spot that is our estimate is marked as one. For First Kernstown, the Confederate regiments and batteries come from his 1862 map of that fight, which numbers each one, with the timing from written accounts. Where that map shows only a brigade, on the march and in the retreat, the order of its regiments is our estimate, and so is the place of the 5th Virginia, whose number on the map is hard to read. The map does not number the Union regiments, so those brigades are shown whole. For First Winchester, a regiment is shown on its own only where <a href="https://www.loc.gov/item/02008522/" target="_blank" rel="noopener">William Allan’s history of 1880</a>, written from the reports, says where it stood in its brigade’s line. Its exact ground is still an estimate. The other battles are sketched from written accounts. Between recorded positions, the routes the units take, their marching columns, the moments they deploy or break, and the running clock are reconstruction: they follow the roads of the wartime maps, cross streams at the road crossings or at fords the map picks by the shape of the ground, and keep to the drill of the time, not a record of each march. Each bar stands for a regiment, brigade, division or corps, and its length isn’t to scale.</p>
@@ -189,19 +195,19 @@ dialog h2{font:600 26px/1.1 var(--slab);margin:0 0 10px}dialog button{height:44p
 <p><b>Then and now.</b> The 1860s landscape button switches it all on and off. Beyond the survey and the 1862 map, the old turnpikes are drawn along the roads that follow them today.</p>
 <p class="note">Streets and creeks: Overture Maps Foundation, © OpenStreetMap contributors. Addresses: National Address Database, U.S. Department of Transportation. Terrain: Mapzen terrain tiles, from USGS elevation data. Address lookups stay on this page. 3D drawing: three.js, MIT License.</p>
 <button id="ok">Close</button></dialog>
-<script src="leaflet.js?v=ee681d4c00"></script>
-<script src="history.js?v=ee681d4c00"></script><script src="detail.js?v=ee681d4c00"></script>
-<script src="battles.js?v=ee681d4c00"></script><script src="move.js?v=ee681d4c00"></script>
-<script src="units.js?v=ee681d4c00"></script>
-<script src="pictures.js?v=ee681d4c00"></script><script src="pictures2.js?v=ee681d4c00"></script><script src="pictures3.js?v=ee681d4c00"></script><script src="public.js?v=ee681d4c00"></script>
-<script src="voices.js?v=ee681d4c00"></script><script src="spoken.js?v=ee681d4c00"></script>
-<script src="sound.js?v=ee681d4c00"></script>
+<script src="leaflet.js?v=64281171ea"></script>
+<script src="history.js?v=64281171ea"></script><script src="detail.js?v=64281171ea"></script>
+<script src="battles.js?v=64281171ea"></script><script src="move.js?v=64281171ea"></script>
+<script src="units.js?v=64281171ea"></script>
+<script src="pictures.js?v=64281171ea"></script><script src="pictures2.js?v=64281171ea"></script><script src="pictures3.js?v=64281171ea"></script><script src="public.js?v=64281171ea"></script>
+<script src="voices.js?v=64281171ea"></script><script src="spoken.js?v=64281171ea"></script>
+<script src="sound.js?v=64281171ea"></script>
 <script>window.PART_FILES = ['mulligan', 'works', 'landmarks', 'farms', 'streets', 'downtown'];</script>
-<script src="story-winchester.js?v=ee681d4c00"></script>
-<script src="story-mulligan.js?v=ee681d4c00"></script>
-<script src="story-wright.js?v=ee681d4c00"></script>
-<script src="story-jackson.js?v=ee681d4c00"></script>
-<script src="story-depot.js?v=ee681d4c00"></script>
-<script src="tour.js?v=ee681d4c00"></script>
-<script src="app.js?v=ee681d4c00"></script>
+<script src="story-winchester.js?v=64281171ea"></script>
+<script src="story-mulligan.js?v=64281171ea"></script>
+<script src="story-wright.js?v=64281171ea"></script>
+<script src="story-jackson.js?v=64281171ea"></script>
+<script src="story-depot.js?v=64281171ea"></script>
+<script src="tour.js?v=64281171ea"></script>
+<script src="app.js?v=64281171ea"></script>
 </body></html>
