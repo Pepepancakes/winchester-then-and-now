@@ -2,7 +2,7 @@
 // It opens the Google Form in a new tab with the battle or place on screen already filled in.
 // tools/corrections.py adds this file to the page and fills in FORM and PLACE from site/changes.json.
 (() => {
-  const FORM = '', PLACE = '', $ = id => document.getElementById(id);
+  const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSe7DYX1jQ9HlVodJ259A9PpagH8MmjwcA3u6iLlIDc9VIcwmQ/viewform', PLACE = 'entry.93883222', $ = id => document.getElementById(id);
   const css = document.createElement('style');
   css.textContent = `
 #fix{flex:none;display:flex;align-items:center;justify-content:space-between;gap:4px 14px;background:var(--paper);border-radius:6px;box-shadow:0 2px 10px #0004;padding:2px 16px;font-size:15px}
