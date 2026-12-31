@@ -1,4 +1,4 @@
-// Models and movements for the new look (trial): soldiers, horses, guns, trees, fences. All of it is made here in code: no model, texture or animation file is loaded.
+// Models and movements for the richer drawing (Graphics: High, Medium, Low): soldiers, horses, guns, trees, fences. All of it is made here in code: no model, texture or animation file is loaded.
 // A figure is one mesh of rounded parts, each hung on a bone. Every movement is worked out once, as where each bone is at each moment, and kept in a small table of numbers (a texture);
 // the graphics card then poses thousands of men from that table, each by his own movement and moment. Which movement and which moment still come from land.js.
 // These are generic figures of the 1860s: how such men, horses and guns looked in general, not a record of any one regiment.
@@ -97,11 +97,12 @@ function gait(P, f, o) {
     if (ph < st) { const q = ph / st; z = -o.A + 2 * o.A * q; const off = sm(.68, 1, q); y = .08 + .07 * off * off; pt = (q < .14 ? -.3 * (1 - q / .14) : 0) + .65 * off; }
     else { const q = (ph - st) / (1 - st), e = q * q * (3 - 2 * q); z = o.A - 2 * o.A * e; y = .08 + o.lift * Math.sin(PI * Math.min(1, q * 1.15)) + .07 * (1 - q) ** 2; pt = .65 * (1 - q) ** 3 - .3 * q * q; }
     P['foot' + k] = [s * (o.wide || .09), y, z + (o.z || 0)]; P['pitch' + k] = pt; }
-  const c2 = Math.cos(TAU * f), c4 = Math.cos(2 * TAU * f), tw = o.twist ?? 1; P.hip = [(o.sway || .012) * Math.sin(TAU * f), -.025 - o.bob * (.5 + .5 * c4) + (o.up || 0) * (.5 - .5 * c4) - (o.sink || 0), 0]; P.hipR = [o.lean * .35, -.09 * c2 * tw, 0]; P.spine = [o.lean * .65, .17 * c2 * tw, 0]; P.head = [-o.lean * .5, -.08 * c2 * tw, 0];
+  // the weight goes over the foot that is down, the hip on the swinging side drops, the shoulders tip back the other way, and the chest gives a little at each footfall
+  const c2 = Math.cos(TAU * f), s1 = Math.sin(TAU * (f - o.st / 2 + .25)), c4 = Math.cos(2 * TAU * f), tw = o.twist ?? 1, roll = (o.roll ?? .045) * s1; P.hip = [-(o.sway || .024) * s1, -.025 - o.bob * (.5 + .5 * c4) + (o.up || 0) * (.5 - .5 * c4) - (o.sink || 0), 0]; P.hipR = [o.lean * .35, -.09 * c2 * tw, -roll]; P.spine = [o.lean * .65 + .018 * Math.cos(2 * TAU * (f - .06)), .17 * c2 * tw, roll * 1.5]; P.head = [-o.lean * .5 - .012 * Math.cos(2 * TAU * (f - .12)), -.08 * c2 * tw, -roll * .4];
   return P;
 }
 // An arm that swings against its own leg; bend lifts the hand as a runner does.
-const swing = (P, f, s, amt, bend) => { const c = Math.cos(TAU * f) * (s < 0 ? 1 : -1); P[s < 0 ? 'handL' : 'handR'] = [s * .25, .9 + P.hip[1] + bend * .3 - c * bend * .08, c * amt - bend * .18 - .02]; };
+const swing = (P, f, s, amt, bend) => { const c = Math.cos(TAU * (f - .04)) * (s < 0 ? 1 : -1), fw = Math.max(0, -c); P[s < 0 ? 'handL' : 'handR'] = [s * .25 + P.hip[0], .9 + P.hip[1] + bend * .3 - c * bend * .08 + fw * fw * .05, c * amt - bend * .18 - .02 - fw * .04]; };
 
 // The nine motions of loading, then ready, aim and fire, as one round. c says where things are for a man standing, kneeling or lying.
 function round(P, f, c) {
@@ -141,6 +142,8 @@ function fall(kind) { return k => { const P = stance(), e = k * k, back = kind <
 function soldierClips() {
   const R = man, c = (n, fr, loop, fn) => R.clip(n, fr, loop, f => pose(fn(f)));
   c('stand', 1, false, () => shoulder(stance()));
+  // standing at ease in the ranks: breathing, the weight going from one leg to the other, the head turning a little
+  c('rest', 32, true, f => { const P = shoulder(stance()), a = Math.sin(TAU * f), e = Math.sin(2 * TAU * f + 1); P.hip = [.016 * a, -.012 - .004 * e, 0]; P.hipR = [0, 0, -.022 * a]; P.spine = [.012 * e, .03 * a, .03 * a]; P.head = [.02 * e, -.11 * a + .05 * e, -.012 * a]; P.gun.p = add(P.gun.p, [P.hip[0], 0, 0]); P.handR = add(P.handR, [P.hip[0], 0, 0]); return P; });
   c('march', 24, true, f => { const P = shoulder(gait(stance(), f, {A: .33, st: .62, lift: .1, bob: .028, lean: .04})); swing(P, f, -1, .2, .08); P.gun.p = add(P.gun.p, P.hip); P.handR = add(P.handR, P.hip); return P; });
   // the double-quick: a jog with the piece at the trail, held at the balance in the right hand, muzzle forward
   c('quick', 24, true, f => { const P = gait(stance(), f, {A: .43, st: .5, lift: .2, bob: .04, lean: .16, up: .03}); swing(P, f, -1, .26, .55); const h = [.27, .93 + P.hip[1], -.06 + .05 * Math.cos(TAU * f)], d = norm([0, .22, -.975]); P.handR = h; P.gun = {p: sub(h, mul(d, .62)), d}; return P; });
@@ -170,11 +173,11 @@ function soldierClips() {
 
 // The mesh of a soldier at one of three details. u: Union (dark blue sack coat, sky-blue trousers, forage cap) or Confederate (short gray or butternut jacket, slouch hat).
 function soldier(u, d) {
-  const b = Build(d), B = man.B, sd = (a, c, e) => [a, c, e], coat = u ? '#1c2742' : '#74736f', legs = u ? '#6c86a9' : '#756c60', cap = u ? '#19223b' : '#72706b', felt = u ? '#27231f' : '#5e5040', leather = '#1e1b18', skinC = '#c59c7d', hair = '#3d2c1e', wood = '#5b3d26', steel = '#a3a39d';
+  const b = Build(d), B = man.B, sd = (a, c, e) => [a, c, e], coat = u ? '#1c2742' : '#74736f', legs = u ? '#6c86a9' : '#756c60', lg = u ? 3 : 7, cap = u ? '#19223b' : '#72706b', felt = u ? '#27231f' : '#5e5040', leather = '#1e1b18', skinC = '#c59c7d', hair = '#3d2c1e', wood = '#5b3d26', steel = '#a3a39d';
   const cl = u ? 3 : 1, kepi = u ? .82 : .3, pack = u ? .3 : .1, hem = u ? .77 : .9;
   for (const [s, k] of [[-1, 'L'], [1, 'R']]) { const x = s * .095;
-    b.pipe([[x, .95, 0, .1, .108, .55, .9, B.pel], [x, .84, 0, .097, .102, 0, .95, B.pel, 1], [x, .66, 0, .084, .09, 0, 1, 0, 0], [x, .49, 0, .07, .076, .5, 1, B['sh' + k]]], sd(8, 5, 3), {c: legs, bone: B['th' + k], dye: cl});
-    b.pipe([[x, .49, 0, .07, .076, .5, 1, B['th' + k]], [x, .34, .012, .068, .074, 0, 1, 0, 0], [x, d > 1 ? .02 : .13, 0, .058, .062, 0, d > 1 ? .45 : .92], [x, .09, 0, .062, .066, 0, .8, 0, 0]], sd(8, 5, 3), {c: legs, bone: B['sh' + k], dye: cl});
+    b.pipe([[x, .95, 0, .1, .108, .55, .9, B.pel], [x, .84, 0, .097, .102, 0, .95, B.pel, 1], [x, .66, 0, .084, .09, 0, 1, 0, 0], [x, .49, 0, .07, .076, .5, 1, B['sh' + k]]], sd(8, 5, 3), {c: legs, bone: B['th' + k], dye: lg});
+    b.pipe([[x, .49, 0, .07, .076, .5, 1, B['th' + k]], [x, .34, .012, .068, .074, 0, 1, 0, 0], [x, d > 1 ? .02 : .13, 0, .058, .062, 0, d > 1 ? .45 : .92], [x, .09, 0, .062, .066, 0, .8, 0, 0]], sd(8, 5, 3), {c: legs, bone: B['sh' + k], dye: lg});
     b.pipe([[x, .05, .085, .034, .042], [x, .052, .03, .043, .048, 0, 1, 0, 0], [x, .04, -.09, .046, .036, 0, 1, 0, 0], [x, .03, -.165, .034, .022]], sd(6, 3, 3), {c: leather, bone: B['ft' + k], ends: 3, ref: [1, 0, 0], d: 1});
     b.pipe([[s * .215, 1.455, 0, .03, .036, .3, 1, B.tor, 0], [s * .225, 1.415, 0, .06, .066, .2, 1, B.tor], [s * .229, 1.28, 0, .056, .06, 0, .96, 0, 0], [s * .232, 1.14, 0, .049, .053, .5, .96, B['fa' + k]]], sd(8, 5, 3), {c: coat, bone: B['ua' + k], dye: cl, ends: 1});
     b.pipe([[s * .232, 1.14, 0, .049, .053, .5, .96, B['ua' + k]], [s * .237, 1.0, 0, .046, .049, 0, 1, 0, 0], [s * .241, .915, 0, .042, .046, 0, .9]], sd(8, 5, 3), {c: coat, bone: B['fa' + k], dye: cl, ends: d > 1 ? 2 : 0});
@@ -183,6 +186,10 @@ function soldier(u, d) {
   // the coat: a loose sack coat to the thigh, or a jacket that stops at the belt
   b.pipe([[0, hem, 0, u ? .205 : .19, u ? .155 : .14, 0, .82, B.pel], [0, .9, 0, .192, .145, 0, .9, B.pel, u ? 1 : -1], [0, 1.03, 0, .176, .128, .5, .95, B.pel], [0, 1.18, -.005, .19, .132, 0, 1, 0, 0], [0, 1.33, -.008, .205, .138], [0, 1.43, 0, .2, .118, 0, 1, 0, 1], [0, 1.475, .004, .085, .08]], sd(10, 6, 4), {c: coat, bone: B.tor, dye: cl, ends: d > 1 ? 2 : 0});
   b.pipe([[0, 1.0, 0, .183, .134, .5, 1, B.pel], [0, 1.05, 0, .182, .133, .5, 1, B.pel]], sd(10, 5, 0), {c: leather, bone: B.tor, d: 1}); b.box([0, 1.025, -.136], [.055, .04, .012], {c: '#b3903f', bone: B.tor, d: 0, gloss: .6});
+  // brass buttons down the front (four on a sack coat, seven on a jacket), a brass badge on the cap, and an officer's shoulder straps
+  { const n = u ? 4 : 7, y0 = 1.09, y1 = 1.4; for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * i / (n - 1), z = -(.124 + .016 * sm(1.03, 1.33, y)) - .006; b.box([0, y, z], [.02, .02, .012], {c: '#d0a94e', bone: B.tor, d: 0, gloss: .9}); } }
+  b.box([0, 1.742, -.098], [.03, .024, .01], {c: '#d0a94e', bone: B.head, d: 0, gloss: .9, vary: kepi, tilt: -.2});
+  for (const s of [-1, 1]) b.box([s * .165, 1.462, 0], [.085, .012, .05], {c: '#d0a94e', bone: B.tor, role: 2, d: 0, gloss: .7});
   // head, hair, some beards, and the cap or the hat
   b.pipe([[0, 1.455, .002, .05, .054, .5, .9, B.tor], [0, 1.53, .002, .047, .052, 0, .85]], 7, {c: skinC, bone: B.head, dye: 4, d: 0});
   b.pipe([[0, 1.5, -.012, .04, .046, 0, .85], [0, 1.545, -.016, .061, .07, 0, .95], [0, 1.6, -.013, .072, .087, 0, 1, 0, 1], [0, 1.665, -.006, .076, .09], [0, 1.725, 0, .066, .08, 0, 1, 0, 1], [0, 1.756, 0, .03, .036, 0, 1, 0, 0]], sd(8, 5, 4), {c: skinC, bone: B.head, dye: 4, ends: 3});
@@ -217,12 +224,12 @@ function soldier(u, d) {
 }
 
 // ---------- drawing them: one shader for every figure, reading each bone's turn and place from the table ----------
-const VERT = `uniform sampler2D vat;
+const VERT = `uniform sampler2D vat;uniform vec3 headY;
 attribute vec3 skin;attribute vec4 tag,anim;attribute vec3 color;
-varying vec3 vN,vW,vC;varying float vG,vFar;
+varying vec3 vN,vW,vC,vR,vF,vH;varying float vG,vFar,vK,vS;
 vec3 qr(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 void bone(float b,float row,out vec4 q,out vec4 p){int x=int(b+.5)*2,r=int(row);float f=fract(row);q=normalize(mix(texelFetch(vat,ivec2(x,r),0),texelFetch(vat,ivec2(x,r+1),0),f));p=mix(texelFetch(vat,ivec2(x+1,r),0),texelFetch(vat,ivec2(x+1,r+1),0),f);}
-void posed(float b,out vec4 q,out vec4 p){bone(b,anim.x,q,p);if(anim.z<.999){vec4 q2,p2;bone(b,anim.y,q2,p2);if(dot(q,q2)<0.)q2=-q2;q=normalize(mix(q2,q,anim.z));p=mix(p2,p,anim.z);}}
+void posed(float b,out vec4 q,out vec4 p){bone(b,anim.x,q,p);if(anim.z<.999){vec4 q2,p2;bone(b,anim.y,q2,p2);if(dot(q,q2)<0.)q2=-q2;float e=anim.z*anim.z*(3.-2.*anim.z);q=normalize(mix(q2,q,e));p=mix(p2,p,e);}}
 void main(){float seed=fract(anim.w),role=floor(anim.w+.001),s2=fract(seed*7.31),vy=tag.y,rc=tag.z;
  bool show=true;if(vy>1.)show=s2<vy-1.;else if(vy>0.)show=seed<vy;else if(vy<-1.)show=s2>=-vy-1.;else if(vy<0.)show=seed>=-vy;
  if(rc>.5){if(rc<1.5)show=show&&role<.5;else if(rc<2.5)show=show&&role>.5&&role<1.5;else if(rc<3.5)show=show&&role>1.5&&role<2.5;else if(rc<5.5)show=show&&(role<.5||role>1.5&&role<2.5);else show=show&&role<.5;}
@@ -237,26 +244,54 @@ void main(){float seed=fract(anim.w),role=floor(anim.w+.001),s2=fract(seed*7.31)
  else if(dye>2.5&&dye<3.5)c*=.84+.32*dv;
  else if(dye>3.5&&dye<4.5)c*=mix(vec3(.82,.74,.68),vec3(1.08,1.04,1.),dx);
  else if(dye>4.5&&dye<5.5)c*=dx<.35?vec3(.45,.4,.36):dx<.7?vec3(1.,.9,.8):dx<.88?vec3(1.9,1.5,1.1):vec3(2.6,2.5,2.4);
- else if(dye>5.5)c*=dw<.4?vec3(1.):dw<.7?vec3(.55,.52,.5):vec3(1.25,1.2,1.1);
- vC=c;vG=tag.w;
+ else if(dye>5.5&&dye<6.5)c*=dw<.4?vec3(1.):dw<.7?vec3(.55,.52,.5):vec3(1.25,1.2,1.1);
+ else if(dye>6.5){float dz=fract(seed*63.1);c=(dz<.24?vec3(.15,.22,.36):dz<.58?vec3(.19,.19,.18):dz<.85?vec3(.25,.18,.1):vec3(.11,.095,.08))*(.8+.4*dw)*(color.g/.151);}
+ vec3 hm=dx<.35?vec3(.45,.4,.36):dx<.7?vec3(1.,.9,.8):dx<.88?vec3(1.9,1.5,1.1):vec3(2.6,2.5,2.4);vH=vec3(.047,.025,.013)*hm;
+ vC=c;vG=tag.w;vK=dye;vR=position;vS=seed;vF=vec3(0.);
+ if(dye>3.5&&dye<4.5&&position.y>headY.x)vF=vec3(position.x/.17+.5,(position.y-headY.x)/.26,step(position.z,headY.y-.012));
  #endif
  vec4 m=viewMatrix*w;vFar=-m.z;gl_Position=projectionMatrix*m;}`;
-const FRAG = `uniform vec3 sun,sunC,amb,fogC;uniform float fogD;uniform vec4 lkFl[4];varying vec3 vN,vW,vC;varying float vG,vFar;
+const FRAG = `uniform vec3 sun,sunC,amb,fogC;uniform float fogD;uniform vec4 lkFl[4];uniform sampler2D faceTex;varying vec3 vN,vW,vC,vR,vF,vH;varying float vG,vFar,vK,vS;
 #include <mist_pars>
 #include <lk_pars>
 void main(){vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;vec3 v=normalize(cameraPosition-vW);float d=dot(n,sun),sh=lkShade(vW,n),l=max(0.,d)*sh;
- vec3 c=vC*(amb*(.7+.3*n.y)+sunC*(l+.06*max(0.,-d)));
- float rim=pow(1.-max(0.,dot(n,v)),3.)*.22;c+=vC*amb*rim;
+ vec3 b=vC;float seed=vS,nearK=1.-smoothstep(25.,70.,vFar);
+ // the face: eyes, brows, a mouth, and the moustache, beard or whiskers of the day, painted on the front of the head; one of eight, by the man
+ if(vF.z>.5&&nearK>0.){float k=floor(fract(seed*53.7)*8.);vec2 u=clamp(vF.xy,.02,.98);vec4 f=texture2D(faceTex,(vec2(mod(k,4.),floor(k*.25))+u)/vec2(4.,2.));b=mix(b,b*.72,f.b*nearK);b=mix(b,vH,f.g*nearK);b=mix(b,vec3(.02,.016,.014),f.r*nearK);}
+ // cloth: it hangs in folds and creases across the limbs, and is never one even colour
+ if(vK>.5&&vK<3.5||vK>6.5){float w1=lkN(vec2((vR.x+vR.z)*5.,vR.y*15.)+seed*31.),w2=lkN(vec2(vR.x*12.-vR.z*9.,vR.y*5.)+seed*17.);b*=1.+nearK*((w1-.5)*.3+(w2-.5)*.18);}
+ vec3 c=b*(amb*(.7+.3*n.y)+sunC*(l+.06*max(0.,-d))+lkLamps(vW));
+ float rim=pow(1.-max(0.,dot(n,v)),3.)*.22;c+=b*amb*rim;
  if(vG>0.){vec3 h=normalize(v+sun);c+=sunC*pow(max(0.,dot(n,h)),40.)*vG*sh*.9+amb*vG*.25*pow(1.-max(0.,dot(n,v)),2.);}
- for(int i=0;i<4;i++){if(lkFl[i].w<=0.)continue;vec3 e=lkFl[i].xyz-vW;float dd=dot(e,e);c+=vC*vec3(1.,.6,.25)*lkFl[i].w*max(0.,dot(n,e)*inversesqrt(dd+.01)+.3)/(1.+dd*.03);}
+ for(int i=0;i<4;i++){if(lkFl[i].w<=0.)continue;vec3 e=lkFl[i].xyz-vW;float dd=dot(e,e);c+=b*vec3(1.,.6,.25)*lkFl[i].w*max(0.,dot(n,e)*inversesqrt(dd+.01)+.3)/(1.+dd*.03);}
  gl_FragColor=vec4(mix(c,fogC,1.-exp(-vFar*vFar*fogD*fogD-mistT(vW))),1.);
  #include <colorspace_fragment>
 }`;
 
+// Eight faces of the 1860s, painted once on a small canvas: red is what is dark (eyes, the line of the mouth), green is what takes the man's hair colour (brows, moustache, beard, whiskers), blue is soft shade.
+function faceTex() {
+  const N = 128, c = document.createElement('canvas'); c.width = N * 4; c.height = N * 2; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+  for (let i = 0; i < 8; i++) { const ox = (i % 4) * N, oy = (1 - Math.floor(i / 4)) * N, X = u => ox + u * N, Y = v => oy + (1 - v) * N, r = j => hash(i * 9.7 + j * 3.3);
+    g.save(); g.beginPath(); g.rect(ox, oy, N, N); g.clip();
+    const R = a => `rgba(255,0,0,${a})`, G = a => `rgba(0,255,0,${a})`, B = a => `rgba(0,0,255,${a})`, ell = (u, v, ru, rv, col, rot = 0) => { g.fillStyle = col; g.beginPath(); g.ellipse(X(u), Y(v), ru * N, rv * N, rot, 0, TAU); g.fill(); }, line = (pts, w, col) => { g.strokeStyle = col; g.lineWidth = w * N; g.beginPath(); pts.forEach(([u, v], j) => j ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v))); g.stroke(); };
+    const ev = .6 + (r(1) - .5) * .02, sp = .175 + (r(2) - .5) * .03;
+    for (const s of [-1, 1]) { ell(.5 + s * sp, ev, .075, .05, B(.55)); ell(.5 + s * sp, ev, .05, .024, R(.95)); 
+      line([[.5 + s * (sp + .085), ev + .062 + r(3) * .015], [.5 + s * (sp - .01), ev + .085], [.5 + s * (sp - .075), ev + .07 - (i === 6 ? .02 : 0)]], i === 6 ? .034 : .024, G(.9));
+      ell(.5 + s * .22, .44, .09, .1, B(.28)); }
+    line([[.5 - .035, .55], [.5 - .045, .4]], .03, B(.4)); line([[.5 + .035, .55], [.5 + .045, .4]], .03, B(.4)); ell(.5, .385, .07, .02, B(.5));
+    line([[.5 - .085, .305], [.5, .315], [.5 + .085, .305]], .017, R(.75)); ell(.5, .27, .06, .018, B(.35));
+    if (i === 1 || i === 2 || i === 7) line(i === 7 ? [[.5 - .16, .3], [.5 - .1, .365], [.5, .385], [.5 + .1, .365], [.5 + .16, .3]] : [[.5 - .13, .355], [.5, .38], [.5 + .13, .355]], .05, G(.95));
+    if (i === 2) ell(.5, .2, .085, .1, G(.95));
+    if (i === 3) { g.fillStyle = G(.95); g.beginPath(); g.moveTo(X(0), Y(.56)); g.lineTo(X(.2), Y(.42)); g.lineTo(X(.36), Y(.37)); g.lineTo(X(.5), Y(.39)); g.lineTo(X(.64), Y(.37)); g.lineTo(X(.8), Y(.42)); g.lineTo(X(1), Y(.56)); g.lineTo(X(1), Y(0)); g.lineTo(X(0), Y(0)); g.fill(); g.globalCompositeOperation = 'source-over'; line([[.5 - .07, .3], [.5 + .07, .3]], .02, 'rgba(120,0,0,1)'); g.globalCompositeOperation = 'lighter'; }
+    if (i === 4) for (const s of [-1, 1]) { g.fillStyle = G(.95); g.beginPath(); g.moveTo(X(.5 + s * .5), Y(.66)); g.lineTo(X(.5 + s * .34), Y(.6)); g.lineTo(X(.5 + s * .25), Y(.3)); g.lineTo(X(.5 + s * .34), Y(.14)); g.lineTo(X(.5 + s * .5), Y(.14)); g.fill(); }
+    if (i === 6) { g.fillStyle = G(.3); g.fillRect(X(0), Y(.42), N, N * .42); }
+    g.restore(); }
+  const t = new T.CanvasTexture(c); t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; return t;
+}
 function figures({K, LU, share, casters, twin, getQ}) {
   const U = K.U, cam = K.cam, HT = K.HT;
   soldierClips();
-  const mk = rig => share(new T.ShaderMaterial({uniforms: {vat: {value: rig.texture()}, sun: U.sun, sunC: U.sunC, amb: U.amb, fogC: U.fogC, fogD: U.fogD, mist: U.mist}, vertexShader: VERT, fragmentShader: FRAG, side: T.DoubleSide}));
+  const faces = faceTex(), mk = rig => share(new T.ShaderMaterial({uniforms: {vat: {value: rig.texture()}, faceTex: {value: faces}, headY: {value: rig === horse ? new T.Vector3(2.17, .07, 0) : new T.Vector3(1.5, 0, 0)}, sun: U.sun, sunC: U.sunC, amb: U.amb, fogC: U.fogC, fogD: U.fogD, mist: U.mist}, vertexShader: VERT, fragmentShader: FRAG, side: T.DoubleSide}));
   const manM = mk(man), sets = {}, counts = {}, all = [];
   const crowd = (key, g, mat, cap, cast) => { const m = new T.InstancedMesh(g, mat, cap), a = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); a.setUsage(T.DynamicDrawUsage); g.setAttribute('anim', a); m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.userData = {deep: twin(mat), cast, key, anim: a, cap, tris: g.userData.tris}; casters.add(m); all.push(m); counts[key] = 0; return m; };
   for (const u of [1, 0]) { const k = u ? 'u' : 'c'; sets[k] = [crowd(k + 0, soldier(u, 0), manM, 420, true), crowd(k + 1, soldier(u, 1), manM, 3200, true), crowd(k + 2, soldier(u, 2), manM, 7000, false)]; }
@@ -277,7 +312,8 @@ function figures({K, LU, share, casters, twin, getQ}) {
       if (how < .999 || Math.abs(ang) > 1.45) { const kind = (ang > 0 ? 0 : 2) + (HT[(seed * 977 | 0) % 2000] < .5 ? 0 : 1); r = row('fall' + kind, how); q = qy.setFromAxisAngle(UP, yaw); h = 1; }
       else { r = row('flat', Math.min(1, Math.abs(ang) / 1.4)); h = 1; }
     } else if (role === 3) { r = row('idle', 0); h = 1; }
-    else { const n = FOOT[ps] || 'stand'; r = row(n, ph); if (ps === 0) h = 1; if (ps >= 5 && ps <= 9) base = R.clips.crew.start; }
+    else if (ps === 0) { r = row('rest', (K.clock || 0) * .1 + seed * 9.7); h = 1; } // each man in his own time, by the battle clock
+    else { const n = FOOT[ps] || 'stand'; r = row(n, ps === 1 ? ph + (seed - .5) * .09 : ps === 10 || ps === 4 || ps === 14 ? ph + seed : ph); if (ps >= 5 && ps <= 9) base = R.clips.crew.start; }
     put(m, x, y, z, q, s, r, base, h, seed, role);
     // beside each colour: an officer with his sword and a drummer. land.js places the colour-bearer; these two stand by him.
     if ((ps === 8 || ps === 9) && seed === .3 && role === 0) { vx.set(1, 0, 0).applyQuaternion(q); fw.set(0, 0, -1).applyQuaternion(q); const go = ps === 8;
@@ -345,8 +381,8 @@ function horseMesh(u, d) {
   b.pipe([[0, 1.25, -.6, .27, .15, .5, 1, B.body], [0, 1.6, -.84, .17, .1, 0, 1, 0, 1], [0, 1.9, -1.0, .115, .085, .4, 1, B.head]], sd(8, 5, 4), {...H, c: body, bone: B.neck});
   b.pipe([[0, 1.95, -.96, .09, .085], [0, 1.83, -1.17, .115, .095], [0, 1.6, -1.4, .075, .065, 0, 1, 0, 1], [0, 1.48, -1.5, .058, .055, 0, .7]], sd(8, 5, 4), {...H, c: body, bone: B.head, ends: 3});
   for (const s of [-1, 1]) b.pipe([[s * .06, 1.97, -.98, .03, .02], [s * .075, 2.09, -.97, .008, .008]], 4, {...H, c: body, bone: B.head, d: 1, ends: 2});
-  b.pipe([[0, 1.99, -1.01, .05, .02], [0, 1.72, -.84, .09, .025, 0, 1, 0, 0], [0, 1.45, -.62, .07, .02]], sd(4, 3, 0), {...H, c: dark, bone: B.neck, d: 1, ends: 3});
-  b.pipe([[0, 1.32, .84, .045, .045], [0, 1.02, 1.0, .07, .07, 0, 1, 0, 1], [0, .55, 1.04, .03, .03]], sd(6, 4, 3), {...H, c: dark, bone: B.tail, ends: 2});
+  b.pipe([[.02, 2.0, -1.0, .035, .04], [.07, 1.86, -.93, .05, .1], [.1, 1.68, -.82, .05, .13, 0, 1, 0, 0], [.09, 1.5, -.68, .045, .1], [.04, 1.4, -.58, .03, .04]], sd(5, 3, 0), {...H, c: dark, bone: B.neck, d: 1, ends: 3}); b.pipe([[0, 2.0, -1.02, .04, .03], [0, 1.9, -1.13, .035, .02]], sd(4, 3, 0), {...H, c: dark, bone: B.head, d: 1, ends: 3});
+  b.pipe([[0, 1.32, .84, .045, .045], [0, 1.12, .97, .07, .065, 0, 1, 0, 1], [0, .86, 1.05, .085, .075], [0, .6, 1.06, .06, .055, 0, 1, 0, 1], [0, .4, 1.03, .02, .02]], sd(6, 4, 3), {...H, c: dark, bone: B.tail, ends: 2});
   for (const [s, k] of [[-1, 'L'], [1, 'R']]) { const x = s * .17, hx = s * .18;
     b.pipe([[x, 1.2, -.56, .1, .12, .6, 1, B.body], [x, .9, -.56, .068, .075, 0, 1, 0, 0], [x, .62, -.56, .048, .05, .5, 1, B['F' + k + 'l']]], sd(7, 5, 3), {...H, c: body, bone: B['F' + k + 'u']});
     b.pipe([[x, .62, -.56, .048, .05, .5, .8, B['F' + k + 'u']], [x, .26, -.56, .034, .036, 0, .62], [x, .2, -.56, .045, .046, 0, .6, 0, 0]], sd(6, 4, 3), {...H, c: dark, bone: B['F' + k + 'l']});
@@ -376,11 +412,20 @@ function horseMesh(u, d) {
 
 // ---------- field guns and limbers: things with no joints, drawn by the same shader ----------
 const still = Rig(['all'], [[0, 0, 0]]); still.base = 'rest';
-function wheel(b, x, o, d) { // 57 inches across, fourteen spokes, an iron tyre
-  const R = .725, n = [28, 14, 8][d], pts = []; for (let i = 0; i <= n; i++) { const a = i / n * TAU; pts.push([x, .725 + Math.cos(a) * (R - .04), Math.sin(a) * (R - .04), .04, .035]); }
-  b.pipe(pts, [6, 4, 3], {...o, c: '#575a3a', ref: [1, 0, 0]}); if (d < 2) { const t = pts.map(p => [p[0], .725 + (p[1] - .725) * (R / (R - .04)) * .995, p[2] * (R / (R - .04)) * .995, .012, .04]); b.pipe(t, [6, 4, 0], {...o, c: '#26241f', ref: [1, 0, 0], gloss: .3}); }
-  const sp = [14, 7, 4][d]; for (let i = 0; i < sp; i++) { const a = (i + .5) / sp * TAU; b.pipe([[x - Math.sign(x) * .03, .725 + Math.cos(a) * .1, Math.sin(a) * .1, .022, .03], [x, .725 + Math.cos(a) * (R - .07), Math.sin(a) * (R - .07), .018, .026]], [4, 3, 3], {...o, c: '#5e6140', ref: [1, 0, 0]}); }
-  b.pipe([[x - .13, .725, 0, .07, .07], [x - .06, .725, 0, .12, .12], [x + .06, .725, 0, .12, .12], [x + .14, .725, 0, .06, .06]], [10, 6, 4], {...o, c: '#4c4f33', ends: 3, ref: [0, 1, 0]});
+function wheel(b, x, o, d, z0 = 0) { // 57 inches across, fourteen spokes, an iron tyre
+  const R = .725, n = [28, 14, 8][d], pts = []; for (let i = 0; i <= n; i++) { const a = i / n * TAU; pts.push([x, .725 + Math.cos(a) * (R - .04), z0 + Math.sin(a) * (R - .04), .04, .035]); }
+  b.pipe(pts, [6, 4, 3], {...o, c: '#575a3a', ref: [1, 0, 0]}); if (d < 2) { const t = pts.map(p => [p[0], .725 + (p[1] - .725) * (R / (R - .04)) * .995, z0 + (p[2] - z0) * (R / (R - .04)) * .995, .012, .04]); b.pipe(t, [6, 4, 0], {...o, c: '#26241f', ref: [1, 0, 0], gloss: .3}); }
+  const sp = [14, 7, 4][d]; for (let i = 0; i < sp; i++) { const a = (i + .5) / sp * TAU; b.pipe([[x - Math.sign(x) * .03, .725 + Math.cos(a) * .1, z0 + Math.sin(a) * .1, .022, .03], [x, .725 + Math.cos(a) * (R - .07), z0 + Math.sin(a) * (R - .07), .018, .026]], [4, 3, 3], {...o, c: '#5e6140', ref: [1, 0, 0]}); }
+  b.pipe([[x - .13, .725, z0, .07, .07], [x - .06, .725, z0, .12, .12], [x + .06, .725, z0, .12, .12], [x + .14, .725, z0, .06, .06]], [10, 6, 4], {...o, c: '#4c4f33', ends: 3, ref: [0, 1, 0]});
+}
+// A caisson standing behind its gun: two ammunition chests on their carriage, its own limber with a third chest in front, the pole down, and the spare wheel on the back.
+function caissonMesh() {
+  const d = 1, b = Build(d), o = {bone: 0}, wood = '#5a5d3c', iron = '#24221f', lid = '#7a5a3a';
+  for (const z of [0, -3.1]) { for (const x of [-.76, .76]) wheel(b, x, o, d, z); b.pipe([[-.8, .725, z, .05, .05], [.8, .725, z, .05, .05]], [6, 4, 3], {...o, c: iron, ref: [0, 1, 0]}); b.box([0, .8, z], [1.1, .12, .5], {...o, c: wood}); }
+  for (const z of [.28, -.42, -3.1]) { b.box([0, 1.08, z], [1.1, .44, .5], {...o, c: wood}); b.box([0, 1.315, z], [1.14, .035, .54], {...o, c: lid, gloss: .5}); }
+  b.pipe([[0, .8, .5, .06, .07], [0, .8, -2.75, .05, .06]], [4, 4, 3], {...o, c: wood, ends: 3, turn: .5}); b.pipe([[0, .8, -3.35, .05, .05], [0, .35, -6.1, .04, .04]], [4, 4, 3], {...o, c: wood, ends: 3, turn: .5});
+  { const pts = [], R = .68, n = 14; for (let i = 0; i <= n; i++) { const a = i / n * TAU; pts.push([Math.cos(a) * R, 1.3 + Math.sin(a) * R * .94, .82 + Math.sin(a) * R * .34, .04, .035]); } b.pipe(pts, [6, 4, 3], {...o, c: '#575a3a', ref: [0, 0, 1]}); for (let i = 0; i < 7; i++) { const a = i / 7 * TAU; b.pipe([[0, 1.3, .82, .03, .03], [Math.cos(a) * R, 1.3 + Math.sin(a) * R * .94, .82 + Math.sin(a) * R * .34, .018, .026]], [4, 3, 3], {...o, c: '#5e6140', ref: [0, 0, 1]}); } }
+  return b.done();
 }
 function gunMesh(bronze, d) {
   const b = Build(d), o = {bone: 0}, wood = '#5a5d3c', iron = '#24221f', sd = (a, c, e) => [a, c, e];
@@ -410,11 +455,13 @@ function mounts({K, crowd, sets, mk, put, lodOf}) {
   horseClips(); still.clip('rest', 1, false, () => { const F = still.frame(); return F; });
   const hm = mk(horse), sm_ = mk(still), HT = K.HT;
   for (const u of [1, 0]) { const k = u ? 'uc' : 'cc'; sets[k] = [crowd(k + 0, horseMesh(u, 0), hm, 140, true), crowd(k + 1, horseMesh(u, 1), hm, 900, true), crowd(k + 2, horseMesh(u, 2), hm, 1600, false)]; }
-  sets.ug = [0, 1, 2].map(d => crowd('ug' + d, gunMesh(false, d), sm_, d ? 200 : 60, d < 2)); sets.cg = [0, 1, 2].map(d => crowd('cg' + d, gunMesh(true, d), sm_, d ? 200 : 60, d < 2)); sets.limber = [0, 1].map(d => crowd('lim' + d, limberMesh(d), sm_, 80, true)); sets.limber.push(sets.limber[1]);
+  sets.ug = [0, 1, 2].map(d => crowd('ug' + d, gunMesh(false, d), sm_, d ? 200 : 60, d < 2)); sets.cg = [0, 1, 2].map(d => crowd('cg' + d, gunMesh(true, d), sm_, d ? 200 : 60, d < 2)); sets.limber = [0, 1].map(d => crowd('lim' + d, limberMesh(d), sm_, 80, true)); sets.limber.push(sets.limber[1]); const cais = crowd('cais', caissonMesh(), sm_, 40, true), qc = new T.Quaternion(), vb = new T.Vector3(); let lim = null;
   const R = horse, st = R.clips.stand.start, stN = R.clips.stand_n.start;
   function place(k, x, y, z, q, s, ps = 0, ph = 0, seed = 0, how = 1) {
     const set = sets[k]; if (!set) return false; const m = lodOf(set, x, y, z, s);
-    if (k === 'ug' || k === 'cg' || k === 'limber') { put(m, x, y, z, q, s, 0, 0, 1, seed, 0); return true; }
+    if (k === 'ug' || k === 'cg' || k === 'limber') { put(m, x, y, z, q, s, 0, 0, 1, seed, 0); if (k === 'limber') { lim = lim || {}; lim.x = x; lim.z = z; lim.s = s; lim.on = true; qc.copy(q); } return true; }
+    // a limber whose team stands still belongs to a gun in battery: its caisson waits some yards farther back
+    if ((ps === 5 || ps === 6) && how === 0 && lim && lim.on) { lim.on = false; vb.set(0, 0, 1).applyQuaternion(qc); const cx = lim.x + vb.x * 13.5 * lim.s, cz = lim.z + vb.z * 13.5 * lim.s; put(cais, cx, K.Y(cx, cz), cz, qc, lim.s, 0, 0, 1, .5, 0); }
     // mounted: 1 walk, 2 standing and firing now and then, 4 gallop with the sabre, 5 an officer or a driver, 6 a team horse without a rider
     const team = (ps === 5 || ps === 6) && seed !== .62 && seed !== .3, bare = ps === 6; let r, base = bare ? stN : st, h = how;
     if (ps === 4) r = R.row('gallop', ph); else if (ps === 2) r = R.row('fire', ph); else if (ps === 1) r = R.row('walk', ph); else if (ps === 5 || ps === 6) r = R.row((team ? 'trot' : 'walk') + (bare ? '_n' : ''), ph); else { r = st; h = 1; }
@@ -449,50 +496,143 @@ function twigTex() {
   a.strokeStyle = '#fff'; a.lineCap = 'round'; b.fillStyle = '#fff';
   for (let half = 0; half < 2; half++) { const ox = half * N; a.save(); a.beginPath(); a.rect(ox, 0, N, N); a.clip(); b.save(); b.beginPath(); b.rect(ox, 0, N, N); b.clip();
     const grow = (x, y, ang, len, w, lv) => { const x2 = x + Math.sin(ang) * len, y2 = y - Math.cos(ang) * len, mx = (x + x2) / 2 + (r() - .5) * len * .2, my = (y + y2) / 2; a.lineWidth = w; a.beginPath(); a.moveTo(x, y); a.quadraticCurveTo(mx, my, x2, y2); a.stroke();
-      if (lv > 1) for (let i = 0; i < 4; i++) { const t = .25 + r() * .75, px = x + (x2 - x) * t, py = y + (y2 - y) * t; b.globalAlpha = .9; b.beginPath(); b.ellipse(px + (r() - .5) * 26, py + (r() - .5) * 26, 9 + r() * 9, 6 + r() * 6, r() * 3, 0, TAU); b.fill(); }
+      if (lv > 1) for (let i = 0; i < 11; i++) { const t = .2 + r() * .8, px = x + (x2 - x) * t, py = y + (y2 - y) * t; b.globalAlpha = 1; b.beginPath(); b.ellipse(px + (r() - .5) * 34, py + (r() - .5) * 34, 4.5 + r() * 5, 2.6 + r() * 2.6, r() * 3, 0, TAU); b.fill(); }
       if (lv < 5) { const n = lv < 2 ? 3 : 2; for (let i = 0; i < n; i++) { const t = lv ? .35 + r() * .65 : .2 + i * .3; grow(x + (x2 - x) * t, y + (y2 - y) * t, ang + (r() - .5) * 1.5, len * (.55 + r() * .25), Math.max(1.5, w * .62), lv + 1); } } };
     for (let i = 0; i < 3; i++) grow(ox + N / 2 + (i - 1) * 8, N, (i - 1) * .55 + (r() - .5) * .3, N * .36, 5, 0); a.restore(); b.restore(); }
   const A = a.getImageData(0, 0, N * 2, N).data, B = b.getImageData(0, 0, N * 2, N).data, d = new Uint8Array(N * 2 * N * 4);
   for (let y = 0; y < N; y++) for (let x = 0; x < N * 2; x++) { const i = (y * N * 2 + x) * 4, o = ((N - 1 - y) * N * 2 + x) * 4; d[o] = A[i + 3]; d[o + 1] = B[i + 3]; d[o + 2] = 255 * hash(Math.floor(x / 9) * 3.1 + Math.floor(y / 9) * 7.7); d[o + 3] = 255; }
   const t = new T.DataTexture(d, N * 2, N, T.RGBAFormat); t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
 }
-function grassGeo(blades) {
-  const pos = [], tip = []; for (let i = 0; i < blades; i++) { const a = hash(i * 5.1) * TAU, r = .04 + hash(i * 3.3 + 1) * .2, h = .28 + hash(i * 2.2 + 2) * .34, w = .006 + hash(i + 7) * .007, bx = Math.cos(a) * r, bz = Math.sin(a) * r, ox = Math.cos(a), oz = Math.sin(a), px = -oz * w, pz = ox * w, lean = .1 + hash(i + 9) * .22;
-    const P = (k, y, f) => [bx + ox * lean * f * f + px * k, y, bz + oz * lean * f * f + pz * k], v = [P(-1, 0, 0), P(1, 0, 0), P(.7, h * .55, .55), P(-.7, h * .55, .55), P(0, h, 1)];
-    for (const k of [0, 1, 2, 0, 2, 3, 3, 2, 4]) { pos.push(...v[k]); tip.push(v[k][1] / h, hash(i * 1.7)); } }
+function grassGeo(blades) { // a tuft: thin blades leaning out from one root, each a single sliver
+  const pos = [], tip = []; for (let i = 0; i < blades; i++) { const a = hash(i * 5.1) * TAU, r = .03 + hash(i * 3.3 + 1) * .3, h = .16 + hash(i * 2.2 + 2) ** 2 * .42, w = .008 + hash(i + 7) * .008, bx = Math.cos(a) * r, bz = Math.sin(a) * r, ox = Math.cos(a), oz = Math.sin(a), px = -oz * w, pz = ox * w, lean = .05 + hash(i + 9) * .2;
+    for (const [k, y, f] of [[-1, 0, 0], [1, 0, 0], [0, h, 1]]) { pos.push(bx + ox * lean * f + px * k, y, bz + oz * lean * f + pz * k); tip.push(y / h, hash(i * 1.7)); } }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('tip', new T.Float32BufferAttribute(tip, 2)); return g;
 }
+// ---------- fences, walls and the railroad seen close by ----------
+// Flat-faced pieces in the form era.js draws: built in metres for a panel 3 m long, then squeezed to a panel one unit long, as its shader expects. mat: .6 dry stone, .7 split or hewn wood, .8 sawn boards.
+function Flat(L = 3) {
+  const pos = [], nor = [], rgb = [], mat = [], c_ = new T.Color(), lin = h => { c_.set(h); return [c_.r, c_.g, c_.b]; };
+  const face = (pts, col, m, mid) => { let n = norm(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]))); const ctr = mul(pts.reduce((a, b) => add(a, b)), 1 / pts.length); if (dot(n, sub(ctr, mid)) < 0) { pts = pts.slice().reverse(); n = mul(n, -1); }
+    for (const k of pts.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3]) { pos.push(...pts[k]); nor.push(...n); rgb.push(...col); mat.push(m); } };
+  // a beam from a to b, w across and h up, turned about its length by roll
+  function beam(a, b, w, h, col, m, roll = 0, ends = true) { const d = norm(sub(b, a)); let s = cross(d, [0, 1, 0]); s = len(s) < 1e-3 ? [1, 0, 0] : norm(s); let u = cross(s, d); if (roll) { const cr = Math.cos(roll), sr = Math.sin(roll); [s, u] = [add(mul(s, cr), mul(u, sr)), add(mul(u, cr), mul(s, -sr))]; }
+    const c = lin(col), P = (e, i, j) => add(e, add(mul(s, i * w / 2), mul(u, j * h / 2))), A = [P(a, -1, -1), P(a, 1, -1), P(a, 1, 1), P(a, -1, 1)], B = [P(b, -1, -1), P(b, 1, -1), P(b, 1, 1), P(b, -1, 1)], mid = mul(add(a, b), .5);
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; face([A[i], B[i], B[j], A[j]], c, m, mid); } if (ends) { face(A, c.map(v => v * .8), m, mid); face(B, c.map(v => v * .8), m, mid); } }
+  // a block with a top that may slope and sides that may lean in: corners given as [x0, x1], base half-width, top half-width, base y, top y at each end
+  function block(x0, x1, wb, wt, y0, ya, yb, col, m, caps = 3, zc = 0) { const c = lin(col), mid = [(x0 + x1) / 2, (y0 + ya) / 2, zc], p = (x, y, w, s) => [x, y, zc + s * w];
+    for (const s of [1, -1]) face([p(x0, y0, wb, s), p(x1, y0, wb, s), p(x1, yb, wt, s), p(x0, ya, wt, s)], c.map(v => v * (s > 0 ? 1 : .94)), m, mid);
+    face([p(x0, ya, wt, 1), p(x1, yb, wt, 1), p(x1, yb, wt, -1), p(x0, ya, wt, -1)], c.map(v => v * 1.06), m, mid);
+    if (caps & 1) face([p(x0, y0, wb, 1), p(x0, ya, wt, 1), p(x0, ya, wt, -1), p(x0, y0, wb, -1)], c, m, mid); if (caps & 2) face([p(x1, y0, wb, 1), p(x1, yb, wt, 1), p(x1, yb, wt, -1), p(x1, y0, wb, -1)], c, m, mid); }
+  function done(near = 2) { const n = pos.length / 3; for (let i = 0; i < n; i++) { pos[i * 3] /= L; const x = nor[i * 3] * L, y = nor[i * 3 + 1], z = nor[i * 3 + 2], l = Math.hypot(x, y, z) || 1; nor[i * 3] = x / l; nor[i * 3 + 1] = y / l; nor[i * 3 + 2] = z / l; }
+    const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new T.Float32BufferAttribute(rgb, 3)); g.setAttribute('mat', new T.Float32BufferAttribute(mat, 1)); g.setAttribute('lkNear', new T.Float32BufferAttribute(new Float32Array(n).fill(near), 1)); g.userData.tris = n / 3; return g; }
+  return {beam, block, face, lin, done};
+}
+// A worm fence: split rails laid zigzag, their ends locked over one another, with two crossed stakes at every corner. One panel is a zig and a zag, so that panels join end to end.
+function wormGeo() { const G = Flat(), W = ['#8a8071', '#7b7366', '#968b7a', '#6f685d', '#857a69']; let k = 0;
+  for (const half of [0, 1]) { const x0 = half ? 0 : -1.5, z0 = half ? .3 : -.3;
+    for (let i = 0; i < 5; i++) { const y = .11 + i * .245 + (half ? .12 : 0), a = [x0, y + (hash(k + 3) - .5) * .03, z0], b = [x0 + 1.5, y + (hash(k + 5) - .5) * .03, -z0], d = norm(sub(b, a)); G.beam(sub(a, mul(d, .16)), add(b, mul(d, .16)), .1, .075, W[k % 5], .7, hash(k * 7.7) * 1.5, false); k++; }
+    const zj = half ? .3 : -.3; G.beam([x0, -.2, zj - .34], [x0 + .02, 1.52, zj + .2], .07, .07, '#756c5f', .7, .4); G.beam([x0, -.2, zj + .34], [x0 - .02, 1.5, zj - .2], .07, .07, '#81776a', .7, .9); }
+  return G.done(); }
+// A post-and-board fence, as stood around town lots: posts every 5 feet, four boards.
+function boardGeo() { const G = Flat(); for (const x of [-1.5, 0]) G.beam([x + .05, -.3, 0], [x + .05, 1.38, 0], .11, .11, '#a39c8c', .8, 0, true);
+  for (let i = 0; i < 4; i++) G.beam([-1.5, .3 + i * .3, .07], [1.5, .3 + i * .3 + (i % 2 ? .01 : -.01), .07], .03, .15, i % 2 ? '#b4ad9c' : '#a9a291', .8, 0, false);
+  return G.done(); }
+// A dry stone wall: no two stretches the same height, leaning in toward the top, with flat stones set on edge along it.
+function wallGeo() { const G = Flat(), C = ['#a5a192', '#98947f', '#aeaa9a', '#8f8b7c'], n = 6, w = 3.06 / n; let ya = 1 + hash(1.5) * .12;
+  for (let i = 0; i < n; i++) { const x0 = -1.53 + i * w, yb = .96 + hash(i * 3.1 + 2) * .2; G.block(x0, x0 + w, .36, .22, -.5, ya, yb, C[i % 4], .6, (i === 0 ? 1 : 0) | (i === n - 1 ? 2 : 0));
+    for (let j = 0; j < 2; j++) { const cx = x0 + w * (.25 + j * .5), cy = ya + (yb - ya) * (.25 + j * .5), t = (hash(i * 9 + j) - .5) * .5, hw = w * .23; G.beam([cx - hw, cy + .05 - t * .08, 0], [cx + hw, cy + .05 + t * .08, 0], .5, .13 + hash(i + j * 5) * .08, C[(i + j + 1) % 4], .6, (hash(i * 5 + j) - .5) * .3, true); }
+    ya = yb; }
+  return G.done(); }
+// Six metres of railroad: hewn ties in ballast and two iron rails. (The track of the day was lighter than this suggests; it is a general picture.)
+function trackGeo() { const G = Flat(6); for (let i = 0; i < 9; i++) { const x = -3 + (i + .5) * 6 / 9; G.beam([x, .06, -1.25], [x + (hash(i) - .5) * .06, .06, 1.25], .22, .14, i % 3 ? '#5a4c3e' : '#4d4136', .7, 0, true); }
+  for (const z of [-.72, .72]) { G.beam([-3, .19, z], [3, .19, z], .06, .12, '#3b3836', 0, 0, false); }
+  return G.done(); }
+
+// The inside of a gun position: wicker gabions filled with earth to either side of the opening, and a log sill. Forts of the war were commonly faced this way; nothing read says how these ones were, so it is a general picture.
+function gabionGeo() { const G = Flat(1), W = ['#a8956f', '#9a8763', '#b39f78'];
+  [-2.3, -1.62, -.95, .95, 1.62, 2.3].forEach((z, i) => { const cx = 2.5 + (hash(i * 3.3) - .5) * .12, r = .33, y0 = -.25, y1 = .82 + hash(i * 7.1) * .1, n = 8, mid = [cx, .3, z], P = (j, y) => [cx + Math.cos(j / n * TAU) * r, y, z + Math.sin(j / n * TAU) * r];
+    for (let j = 0; j < n; j++) { G.face([P(j, y0), P(j + 1, y0), P(j + 1, y1), P(j, y1)], G.lin(W[(i + j) % 3]), .7, mid); G.face([P(j, y1 - .05), P(j + 1, y1 - .05), [cx, y1 - .02, z]], G.lin('#6a5b45'), 0, [cx, -1, z]); } });
+  G.beam([2.12, .12, -2.7], [2.12, .14, 2.7], .24, .24, '#6b5a45', .7, .3, true); for (const z of [-.62, .62]) G.beam([2.2, -.3, z], [2.26, 1.05, z], .16, .16, '#75644d', .7, .2, true);
+  return G.done(); }
 function scenery({K, LU, share, getQ}) {
-  const U = K.U, trees = []; let built = null, twig = null, grass = null, last = new Map(), isOn = false;
+  const U = K.U, trees = [], HICAP = 1500, hi = {src: null, grid: new Map(), at: null, meshes: [], list: []}, merged = []; let built = null, twig = null, grass = null, last = new Map(), isOn = false;
   function build(era) {
     if (built === era || !era.sets || !era.sets.tree) return; built = era; twig ||= twigTex(); LU.lkTwig.value = twig;
     const shapes = [0, 1, 2].map(k => treeGeo(k, k + 1));
-    for (const o of era.sets.tree.list) { if (o.near !== 0) continue; const g0 = o.m.geometry, A = g0.attributes.iA.array, B = g0.attributes.iB.array, C = g0.attributes.iC.array, n = g0.instanceCount, part = [[], [], []];
-      for (let i = 0; i < n; i++) part[Math.floor(hash(A[i * 4] * .731 + A[i * 4 + 1] * .377) * 2.999)].push(i);
-      const kids = part.map((list, k) => { if (!list.length) return null; const a = new Float32Array(list.length * 4), b = new Float32Array(list.length * 4), c = new Float32Array(list.length * 3);
-        list.forEach((i, j) => { a.set(A.subarray(i * 4, i * 4 + 4), j * 4); b.set(B.subarray(i * 4, i * 4 + 4), j * 4); c.set(C.subarray(i * 3, i * 3 + 3), j * 3); const w = k === 1 ? .8 : 1.25; b[j * 4] *= w; b[j * 4 + 2] *= w; b[j * 4 + 1] *= k === 1 ? 1.12 : 1; });
-        const g = new T.InstancedBufferGeometry(), s = shapes[k]; for (const q in s.attributes) g.setAttribute(q, s.attributes[q]); g.setAttribute('iA', new T.InstancedBufferAttribute(a, 4)); g.setAttribute('iB', new T.InstancedBufferAttribute(b, 4)); g.setAttribute('iC', new T.InstancedBufferAttribute(c, 3)); g.instanceCount = list.length; g.boundingSphere = g0.boundingSphere;
-        const m = new T.Mesh(g, o.m.material); m.visible = false; m.userData.tris = s.userData.tris * list.length; return m; }).filter(Boolean);
-      trees.push({o, n, kids}); }
-    if (isOn) on();
+    // Every tree of the map is kept in one list and a coarse grid. The few hundred nearest the eye are drawn as modelled trees, three kinds, refilled as the eye moves; the rest of the same squares are drawn as the plain far shape, which steps aside inside that circle.
+    const L = era.sets.tree.list, S = [], flag = {}; hi.grid.clear();
+    L.forEach((o, li) => { if (o.near !== 0) return; const g0 = o.m.geometry, A = g0.attributes.iA.array, B = g0.attributes.iB.array, C = g0.attributes.iC.array, n = g0.instanceCount, blob = L[li + 1];
+      for (let i = 0; i < n; i++) { const k = Math.floor(hash(A[i * 4] * .731 + A[i * 4 + 1] * .377) * 2.999), w = k === 1 ? .8 : 1.25, at = S.length; S.push(A[i * 4], A[i * 4 + 1], A[i * 4 + 2], A[i * 4 + 3], B[i * 4] * w, B[i * 4 + 1] * (k === 1 ? 1.12 : 1), B[i * 4 + 2] * w, B[i * 4 + 3], C[i * 3], C[i * 3 + 1], C[i * 3 + 2], k);
+        const key = Math.floor(A[i * 4] / 64) * 4099 + Math.floor(A[i * 4 + 1] / 64); let l = hi.grid.get(key); if (!l) hi.grid.set(key, l = []); l.push(at); }
+      if (blob && blob.near > 0) { const bg = blob.m.geometry, vc = bg.attributes.position.count; bg.setAttribute('lkNear', flag[vc] ||= new T.Float32BufferAttribute(new Float32Array(vc).fill(3), 1)); }
+      trees.push({o, n, blob: blob && blob.near > 0 ? blob : null}); });
+    hi.src = new Float32Array(S); hi.at = null;
+    hi.meshes = shapes.map(sh => { const g = new T.InstancedBufferGeometry(); for (const q in sh.attributes) g.setAttribute(q, sh.attributes[q]); g.index = sh.index; for (const [n, w] of [['iA', 4], ['iB', 4], ['iC', 3]]) { const at = new T.InstancedBufferAttribute(new Float32Array(HICAP * w), w); at.setUsage(T.DynamicDrawUsage); g.setAttribute(n, at); } g.instanceCount = 0; g.userData.tris = sh.userData.tris;
+      const m = new T.Mesh(g, era.mats.tree); m.frustumCulled = false; m.visible = false; m.userData.lkHi = 1; return m; });
+    // Sets that era.js keeps in many small squares and always shows (farm chimneys, sheds, banks and the like) are gathered into a few large squares, so each costs a handful of draws and not one for every square in view. Nothing about any piece changes.
+    const BIGSQ = 4500; for (const k in era.sets) { const l = era.sets[k].list || []; if (l.length < 8 || l.some(o => o.near !== 0 || o.far < 1e8)) continue; const by = new Map();
+      for (const o of l) { const key = Math.floor(o.x / BIGSQ) * 4099 + Math.floor(o.z / BIGSQ); let q = by.get(key); if (!q) by.set(key, q = []); q.push(o); }
+      for (const q of by.values()) { const n = q.reduce((t, o) => t + o.m.geometry.instanceCount, 0), a = new Float32Array(n * 4), b = new Float32Array(n * 4), c = new Float32Array(n * 3); let at = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y = 0;
+        for (const o of q) { const g = o.m.geometry, m = g.instanceCount; a.set(g.attributes.iA.array.subarray(0, m * 4), at * 4); b.set(g.attributes.iB.array.subarray(0, m * 4), at * 4); c.set(g.attributes.iC.array.subarray(0, m * 3), at * 3); at += m; }
+        for (let i = 0; i < n; i++) { x0 = Math.min(x0, a[i * 4]); x1 = Math.max(x1, a[i * 4]); z0 = Math.min(z0, a[i * 4 + 1]); z1 = Math.max(z1, a[i * 4 + 1]); y += a[i * 4 + 3] / n; }
+        const g0 = q[0].m.geometry, g = new T.InstancedBufferGeometry(); for (const n2 in g0.attributes) if (!/^i[ABC]$/.test(n2)) g.setAttribute(n2, g0.attributes[n2]); g.index = g0.index; g.setAttribute('iA', new T.InstancedBufferAttribute(a, 4)); g.setAttribute('iB', new T.InstancedBufferAttribute(b, 4)); g.setAttribute('iC', new T.InstancedBufferAttribute(c, 3)); g.instanceCount = n;
+        g.boundingSphere = new T.Sphere(new T.Vector3((x0 + x1) / 2, y, (z0 + z1) / 2), Math.hypot(x1 - x0, z1 - z0) / 2 + 80); const m = new T.Mesh(g, q[0].m.material); m.visible = false; merged.push({m, from: q.map(o => o.m)}); } }
+    nearBuild(era); if (isOn) on();
+  }
+  // Fences, stone walls and the railroad within a short walk of where the eye rests are drawn as modelled pieces, picked out of everything on the map by a coarse grid. Their places, lengths and slopes are the ones era.js gave the plain panels.
+  const FORTS = [['star', '1863-01'], ['milroy', '1862-07'], ['west', '1863-01']], NR = 240, CAPN = 1700, nearSet = {src: null, grid: new Map(), at: null, meshes: [], flagged: []};
+  function nearBuild(era) {
+    const S = [], add = (...v) => S.push(...v), ct = era.marks.find(m => /Courthouse/.test(m.n || '')) || {x: 1e9, z: 1e9}, flags = {};
+    for (const [set, kind] of [['rail', 0], ['wall', 2]]) for (const o of era.sets[set]?.list || []) { const g = o.m.geometry, a = g.attributes.iA.array, b = g.attributes.iB.array, n = g.instanceCount, vc = g.attributes.position.count;
+      g.setAttribute('lkNear', flags[vc] ||= new T.Float32BufferAttribute(new Float32Array(vc).fill(1), 1)); nearSet.flagged.push(g);
+      for (let i = 0; i < n; i++) { const x = a[i * 4], z = a[i * 4 + 1]; add(kind === 0 && Math.hypot(x - ct.x, z - ct.z) < 850 ? 1 : kind, x, z, a[i * 4 + 2], a[i * 4 + 3], b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]); } }
+    // gabions at the gun platforms of each fort, facing away from the middle of its platforms; shown from the month the fort was dug (the same months as era.js)
+    FORTS.forEach(([f], fi) => { const l = era.sets['plank_' + f]?.list || [], P = []; for (const o of l) { const a = o.m.geometry.attributes.iA.array; for (let i = 0; i < o.m.geometry.instanceCount; i++) P.push([a[i * 4], a[i * 4 + 1], a[i * 4 + 3]]); } if (P.length < 3) return;
+      const mx = P.reduce((q, p) => q + p[0], 0) / P.length, mz = P.reduce((q, p) => q + p[1], 0) / P.length; for (const [x, z, h] of P) add(4 + fi, x, z, Math.atan2(z - mz, x - mx), h, 1, 1, 1, 0); });
+    const regrid = () => { nearSet.src = new Float32Array(S); nearSet.grid.clear(); for (let i = 0; i < S.length; i += 9) { const k = Math.floor(S[i + 1] / 64) * 4099 + Math.floor(S[i + 2] / 64); let l = nearSet.grid.get(k); if (!l) nearSet.grid.set(k, l = []); l.push(i); } nearSet.at = null; };
+    regrid();
+    fetch('era.json?v=cf84298714').then(r => r.json()).then(D => { for (const line of [D.rail, D.spur]) { if (!line) continue; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [c, d] = line[i], L = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(L / 6)), yaw = Math.atan2(d - b, c - a);
+      for (let j = 0; j < n; j++) { const t0 = j / n, t1 = (j + 1) / n, x0 = a + (c - a) * t0, z0 = b + (d - b) * t0, x1 = a + (c - a) * t1, z1 = b + (d - b) * t1, h0 = K.H(x0, z0), h1 = K.H(x1, z1); add(3, (x0 + x1) / 2, (z0 + z1) / 2, yaw, (h0 + h1) / 2 + .02, L / n, 1, 1, h1 - h0); } } } regrid(); }).catch(() => {});
+    const mk = geo => { const g = geo; for (const [n, w] of [['iA', 4], ['iB', 4], ['iC', 3]]) { const at = new T.InstancedBufferAttribute(new Float32Array(CAPN * w).fill(1), w); at.setUsage(T.DynamicDrawUsage); g.setAttribute(n, at); } g.instanceCount = 0; const m = new T.Mesh(g, era.mats.obj); m.frustumCulled = false; m.visible = false; m.userData.lkSmall = 1; return m; };
+    nearSet.meshes = [mk(wormGeo()), mk(boardGeo()), mk(wallGeo()), mk(trackGeo()), mk(gabionGeo())];
+  }
+  // The modelled trees: those within reach of the eye, nearest first, as many as the level allows. If a thick wood holds more than that inside the circle, the circle draws in, so no tree is ever left out.
+  function near3() {
+    if (!hi.src || !isOn) return; const q = getQ(), air = K.mode === 'air', c = K.cam.position; let cx = c.x, cz = c.z;
+    if (air) { const d = Math.hypot(K.aim.x - cx, K.aim.z - cz), k = d > 1 ? Math.min(1, 420 / d) : 0; cx += (K.aim.x - cx) * k; cz += (K.aim.z - cz) * k; }
+    const any = trees.some(t => t.o.m.visible), R = any ? (q.treeR || 150) * (air ? 2 : 1) : 0, cap = Math.round(Math.min(HICAP, q.treeN || HICAP) * (air ? .75 : 1));
+    for (const t of trees) if (t.blob && t.o.m.visible) t.blob.m.visible = true;
+    if (!R) { for (const m of hi.meshes) m.visible = false; LU.lkTreeC.value.set(0, 0, 0, 0); hi.at = null; return; }
+    if (hi.at && hi.cap === cap && Math.hypot(cx - hi.at[0], cz - hi.at[1]) < 14) return; hi.at = [cx, cz]; hi.cap = cap;
+    const S = hi.src, l = hi.list, RR = R * R; l.length = 0; for (let i = Math.floor((cx - R) / 64); i <= Math.floor((cx + R) / 64); i++) for (let j = Math.floor((cz - R) / 64); j <= Math.floor((cz + R) / 64); j++) { const g = hi.grid.get(i * 4099 + j); if (!g) continue; for (const o of g) { const dx = S[o] - cx, dz = S[o + 1] - cz, d = dx * dx + dz * dz; if (d < RR) l.push(Math.floor(d * 16) + o / 12 / 1048576); } }
+    let Re = R; if (l.length > cap) { l.sort((a, b) => a - b); Re = Math.sqrt(Math.floor(l[cap]) / 16) - .01; l.length = cap; }
+    const cnt = [0, 0, 0], ReR = Re * Re; for (const o of l) { const at = Math.round((o - Math.floor(o)) * 1048576) * 12, dx = S[at] - cx, dz = S[at + 1] - cz; if (dx * dx + dz * dz >= ReR) continue; const k = S[at + 11], g = hi.meshes[k].geometry, n = cnt[k]++; g.attributes.iA.array.set(S.subarray(at, at + 4), n * 4); g.attributes.iB.array.set(S.subarray(at + 4, at + 8), n * 4); g.attributes.iC.array.set(S.subarray(at + 8, at + 11), n * 3); }
+    hi.meshes.forEach((m, k) => { const g = m.geometry; g.instanceCount = cnt[k]; m.visible = cnt[k] > 0; g.attributes.iA.needsUpdate = g.attributes.iB.needsUpdate = g.attributes.iC.needsUpdate = true; m.userData.tris = cnt[k] * g.userData.tris; });
+    LU.lkTreeC.value.set(cx, cz, Re, 0);
+  }
+  function late() {
+    near3(); const N = nearSet; if (!N.src || !isOn) return; const air = K.mode === 'air', cx = air ? K.aim.x : K.cam.position.x, cz = air ? K.aim.z : K.cam.position.z, R = getQ().fine > 0 && K.era.group.visible && (!air || K.dist < 520) ? NR : 0; LU.lkNearC.value.set(cx, cz, R, 0);
+    if (!R) { for (const m of N.meshes) m.visible = false; N.at = null; return; }
+    const day = K.light.d || ''; if (N.at && N.day === day && Math.hypot(cx - N.at[0], cz - N.at[1]) < 20) return; N.at = [cx, cz]; N.day = day; const cnt = [0, 0, 0, 0, 0], RR = (R + 26) ** 2, S = N.src, i0 = Math.floor((cx - R - 26) / 64), i1 = Math.floor((cx + R + 26) / 64), j0 = Math.floor((cz - R - 26) / 64), j1 = Math.floor((cz + R + 26) / 64);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = N.grid.get(i * 4099 + j); if (!l) continue; for (const o of l) { const dx = S[o + 1] - cx, dz = S[o + 2] - cz; if (dx * dx + dz * dz > RR) continue; let k = S[o]; if (k > 3.5) { if (day < FORTS[k - 4][1]) continue; k = 4; } const c = cnt[k]; if (c >= CAPN) continue; cnt[k] = c + 1; const g = N.meshes[k].geometry; g.attributes.iA.array.set(S.subarray(o + 1, o + 5), c * 4); g.attributes.iB.array.set(S.subarray(o + 5, o + 9), c * 4); } }
+    N.meshes.forEach((m, k) => { m.geometry.instanceCount = cnt[k]; m.visible = cnt[k] > 0; m.geometry.attributes.iA.needsUpdate = m.geometry.attributes.iB.needsUpdate = true; m.userData.tris = cnt[k] * m.geometry.userData.tris; });
   }
   const GV = `attribute vec2 tip;uniform float lkT;uniform vec4 lkWind;varying vec3 vW;varying vec2 vT;varying float vFar;
 void main(){vec4 w=instanceMatrix*vec4(position,1.);vec3 o=(instanceMatrix*vec4(0.,0.,0.,1.)).xyz;float ph=dot(o.xz,vec2(.21,.17))+lkT*1.6,g=sin(ph)+.5*sin(ph*2.7+o.x)+.25*sin(lkT*5.+o.z*3.);w.xz+=lkWind.xy*g*.07*tip.x*tip.x*lkWind.z;vW=vec3(o.x,w.y,o.z);vT=vec2(tip.x,tip.y+fract(o.x*.37+o.z*.61));vec4 m=viewMatrix*w;vFar=-m.z;gl_Position=projectionMatrix*m;}`;
   const GF = `uniform vec3 sun,sunC,amb,fogC,grass,dry;uniform float fogD;uniform vec4 lkFl[4];varying vec3 vW;varying vec2 vT;varying float vFar;
 #include <mist_pars>
 #include <lk_pars>
-void main(){float k=fract(vT.y);vec3 c=mix(grass,dry,.35+.5*k)*mix(.55,1.18,vT.x)*(.85+.3*fract(k*7.3));float sh=lkShade(vW,vec3(0.,1.,0.));c*=amb*mix(.6,1.,vT.x)+sunC*(max(.25,sun.y)+.25)*sh;
+void main(){float k=fract(vT.y);vec3 c=mix(grass,dry,.04+.2*k*k)*mix(.42,.8,vT.x)*(.85+.3*fract(k*7.3));float sh=lkShade(vW,vec3(0.,1.,0.));c*=amb*mix(.6,1.,vT.x)+sunC*(max(.25,sun.y)+.25)*sh;
  for(int i=0;i<4;i++){if(lkFl[i].w<=0.)continue;vec3 e=lkFl[i].xyz-vW;c+=vec3(1.,.6,.25)*lkFl[i].w*.5/(1.+dot(e,e)*.03);}
  gl_FragColor=vec4(mix(c,fogC,1.-exp(-vFar*vFar*fogD*fogD-mistT(vW))),1.);
  #include <colorspace_fragment>
 }`;
-  function on() { isOn = true; const era = K.era; if (!era || built !== era) return; for (const t of trees) { t.o.m.geometry.instanceCount = 0; for (const m of t.kids) era.group.add(m); }
-    if (!grass && K.tufts) { grass = new T.InstancedMesh(grassGeo(7), share(new T.ShaderMaterial({uniforms: {sun: U.sun, sunC: U.sunC, amb: U.amb, fogC: U.fogC, fogD: U.fogD, mist: U.mist, grass: U.grass, dry: U.dry}, vertexShader: GV, fragmentShader: GF, side: T.DoubleSide})), 1); grass.instanceMatrix = K.tufts.instanceMatrix; grass.frustumCulled = false; }
+  function on() { isOn = true; const era = K.era; if (!era || built !== era) return; for (const t of trees) t.o.m.geometry.instanceCount = 0; for (const m of hi.meshes) era.group.add(m); hi.at = null; for (const q of merged) { era.group.add(q.m); q.m.visible = true; for (const m of q.from) m.visible = false; } for (const m of nearSet.meshes) era.group.add(m); nearSet.at = null;
+    if (!grass && K.tufts) { grass = new T.InstancedMesh(grassGeo(15), share(new T.ShaderMaterial({uniforms: {sun: U.sun, sunC: U.sunC, amb: U.amb, fogC: U.fogC, fogD: U.fogD, mist: U.mist, grass: U.grass, dry: U.dry}, vertexShader: GV, fragmentShader: GF, side: T.DoubleSide})), 1); grass.instanceMatrix = K.tufts.instanceMatrix; grass.frustumCulled = false; }
     if (grass) K.scene.add(grass); }
-  function off() { isOn = false; for (const t of trees) { t.o.m.geometry.instanceCount = t.n; for (const m of t.kids) m.parent && m.parent.remove(m); } if (grass) K.scene.remove(grass); last.clear(); }
+  function off() { isOn = false; for (const t of trees) t.o.m.geometry.instanceCount = t.n; for (const m of hi.meshes) { m.parent && m.parent.remove(m); m.visible = false; } hi.at = null; LU.lkTreeC.value.z = 0; for (const q of merged) { q.m.parent && q.m.parent.remove(q.m); q.m.visible = false; for (const m of q.from) m.visible = true; } for (const m of nearSet.meshes) { m.parent && m.parent.remove(m); m.visible = false; } nearSet.at = null; LU.lkNearC.value.z = 0; if (grass) K.scene.remove(grass); last.clear(); }
   function frame() {
     const mo = K.month; LU.lkSeason.value.x = mo >= 5 && mo <= 9 ? 1 : mo === 10 ? .85 : mo === 4 ? .38 : mo === 11 ? .15 : 0;
-    for (const t of trees) for (const m of t.kids) m.visible = t.o.m.visible;
     if (grass) { grass.visible = K.tufts.visible && getQ().fine > 0; grass.count = K.tufts.count; if (grass.visible) K.tufts.visible = false; }
   }
   // Dust or thrown-up wet earth low behind men, horses and wheels on the move. It is worked out from how far each body has gone on the battle clock, so it stops when the clock stops.
@@ -502,7 +642,7 @@ void main(){float k=fract(vT.y);vec3 c=mix(grass,dry,.35+.5*k)*mix(.55,1.18,vT.x
       const amt = clamp(sp * 2.5, 0, 1) * (u.cav || u.guns ? .2 : .11) * damp, n = Math.min(10, 2 + (u.len / 12 | 0)), s = u.s || 1;
       for (let i = 0; i < n; i++) { const h = hash(u.seed * 3.3 + i * 9.1), t = (T0 * .21 + h) % 1, w = (hash(i * 5.7 + u.seed) - .5) * u.len, x = u.x + u.ax * w - u.fx * s * (1 + t * 5), z = u.z + u.az * w - u.fz * s * (1 + t * 5); puff(x, K.Y(x, z) + s * (.5 + t * 1.6), z, s * (2.2 + t * 3.5), amt * Math.sin(PI * t), 1, h, 2); } }
   }
-  return {build, frame, effects, quality() {}, on, off, get trees() { return trees; }, tris: () => trees.reduce((s, t) => s + (t.o.m.visible ? t.kids.reduce((a, m) => a + m.userData.tris, 0) : 0), 0)};
+  return {build, frame, late, effects, quality() { nearSet.at = null; hi.at = null; }, on, off, near: nearSet, hi, get trees() { return trees; }, tris: () => hi.meshes.reduce((s, m) => s + (m.visible ? m.userData.tris || 0 : 0), 0)};
 }
 const M_ = {figures, mounts, scenery};
 return M_;

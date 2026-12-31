@@ -15,7 +15,7 @@ box.append(gl.domElement, over); stage.append(box);
 const canvas = gl.domElement; canvas.tabIndex = 0; canvas.setAttribute('aria-label', '3D view of the ground around Winchester. Arrow keys move, plus and minus zoom, Q and E turn.');
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(45, 1, 2, 90000);
 scene.fog = new T.FogExp2(0xc4d2dc, 3.4e-5);
-let look = null, lookObj = null, lookWait = null; // the new look (trial): look.js, loaded only when it is switched on. While look is null everything below draws as before.
+let look = null, lookObj = null, lookWait = null; // the richer drawing (Graphics: High, Medium, Low): look.js, loaded only when it is wanted. While look is null everything below draws as before.
 
 // ---- the ground ----
 function readGrid(img, b) {
@@ -101,12 +101,22 @@ function tileGeo(ti, tj, st) {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(gridIndex(n));
   g.boundingSphere = new T.Sphere(new T.Vector3(p[0] + CELL * near.dx / 2, 250, p[2] + CELL * near.dz / 2), CELL * near.dx * .75 + 250); return g;
 }
+// The far tiles, all at one coarse step, go to the card as one farSheet; only the tiles near the eye are drawn one by one.
+const farSheet = {mesh: null, key: '', pos: new Map()};
 function lod() {
-  const c = cam.position;
+  const c = cam.position, g = near === past ? 'p' : 'g'; let key = g;
   for (const t of tiles) {
-    const d = Math.hypot(Math.max(0, Math.abs(c.x - t.x) - t.r), Math.max(0, Math.abs(c.z - t.z) - t.r), Math.max(0, c.y - 400)), want = d < 1100 ? 0 : d < 3200 ? 1 : d < 7000 ? 2 : d < 14000 ? 3 : 4;
-    if (want !== t.l) { t.l = want; const g = near === past ? t.p : t.g; t.mesh.geometry = g[want] ||= tileGeo(t.i, t.j, STEPS[want]); }
+    const d = Math.hypot(Math.max(0, Math.abs(c.x - t.x) - t.r), Math.max(0, Math.abs(c.z - t.z) - t.r), Math.max(0, c.y - 400)), want = d < 1100 ? 0 : d < 3200 ? 1 : d < 7000 ? 2 : 3;
+    key += want > 2 ? 1 : 0; t.mesh.visible = want < 3;
+    if (want !== t.l) { t.l = want; if (want < 3) t.mesh.geometry = t[g][want] ||= tileGeo(t.i, t.j, STEPS[want]); }
   }
+  if (key === farSheet.key) return; farSheet.key = key;
+  const V = 169, ix = gridIndex(10).array; let P = farSheet.pos.get(near);
+  if (!P) { const p = new Float32Array(tiles.length * V * 3); tiles.forEach((t, k) => p.set((t[g][3] ||= tileGeo(t.i, t.j, 8)).attributes.position.array, k * V * 3)); farSheet.pos.set(near, P = new T.BufferAttribute(p, 3)); }
+  if (!farSheet.mesh) { const q = new T.BufferGeometry(); q.setIndex(new T.BufferAttribute(new Uint32Array(tiles.length * ix.length), 1)); farSheet.mesh = new T.Mesh(q, nearMat); farSheet.mesh.frustumCulled = false; scene.add(farSheet.mesh); }
+  const q = farSheet.mesh.geometry, a = q.index.array; let n = 0; q.setAttribute('position', P);
+  tiles.forEach((t, k) => { if (t.l < 3) return; const o = k * V; for (let i = 0; i < ix.length; i++) a[n++] = ix[i] + o; });
+  q.index.needsUpdate = true; q.setDrawRange(0, n); farSheet.mesh.visible = n > 0;
 }
 let nearMat;
 function buildGround() {
@@ -181,7 +191,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=94f8a4ef5c').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=cf84298714').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -895,16 +905,35 @@ pad.innerHTML = `<button data-c="follow" aria-pressed="false" hidden title="Go d
 const say = document.createElement('div'); say.id = 'say3'; const credit = document.createElement('div'); credit.id = 'credit3'; credit.textContent = '© OpenStreetMap contributors, Overture Maps · Terrain: Mapzen, USGS';
 const tip3 = document.createElement('div'); tip3.id = 'tip3'; tip3.hidden = true; tip3.textContent = 'Follow the fighting to see the men up close.';
 box.append(pad, say, credit, tip3); const needle = pad.querySelector('#needle');
-// The new look (trial). Its code is in look.js, look-models.js and post.js, fetched the first time it is switched on. Switched off, nothing of it runs.
-const look3 = document.createElement('div'); look3.id = 'look3'; look3.style.cssText = 'position:absolute;right:12px;top:58px;display:flex;gap:6px;align-items:center'; look3.innerHTML = '<button data-c="look" aria-pressed="false" style="height:34px;padding:0 12px;border:0;border-radius:6px;background:#14191cd0;color:#fff;font-size:13px;font-weight:600;box-shadow:0 2px 8px #0003" title="Try the richer drawing of the battles: shadows, modelled soldiers and guns, smoke. It may run slowly on some computers.">New look (trial)</button>'; box.append(look3);
-const lookKit = () => ({T, gl, scene, cam, canvas, box, look3, U, MIST, sky, rain, sunL, ambL, smoke, tufts, TROOPS, CLOSE, units, H, Y, X, Z, RAD, clamp, mix, hash, HT, GROUND: FRAG, calm, ctx, wake: () => { dirty = true; }, get era() { return era; }, get terr() { return terr; }, get mode() { return mode; }, get dist() { return dist; }, get aim() { return aim; }, get ve() { return ve; }, get light() { return light; }, get month() { return goal.m; }, get clock() { return tbLast; }, get ratio() { return ratio; }, get W() { return W; }, get H2() { return Hh; }});
-function newLook(v, q) {
-  const b = look3.firstChild; b.setAttribute('aria-pressed', !!v); dirty = true;
-  if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=94f8a4ef5c'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
-  return lookWait.then(() => { if (b.getAttribute('aria-pressed') !== 'true') return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); b.setAttribute('aria-pressed', false); look = null; return false; });
+// How the 3D view is drawn. "Classic" is the first, plain drawing, all of it in this file. High, Medium and Low are the richer one (look.js, look-models.js, post.js), fetched the first time it is wanted.
+// Left on automatic, the machine is tried for a moment when the 3D view first opens and the best level it keeps up with is chosen; a machine that draws without a graphics card gets Classic at once.
+const look3 = document.createElement('div'); look3.id = 'look3'; look3.style.cssText = 'position:absolute;right:12px;top:58px;display:flex;gap:6px;align-items:center';
+look3.innerHTML = '<select data-c="gfx" aria-label="Graphics" title="How richly the 3D view is drawn. High needs a fair graphics card; Classic is the plain drawing and runs anywhere." style="height:34px;border:0;border-radius:6px;padding:0 8px;background:#14191cd0;color:#fff;font:600 13px \'Public Sans\',sans-serif;box-shadow:0 2px 8px #0003"><option value="auto">Graphics: automatic</option><option value="high">Graphics: High</option><option value="medium">Graphics: Medium</option><option value="low">Graphics: Low</option><option value="classic">Graphics: Classic</option></select>'; box.append(look3);
+const gfxSel = look3.firstChild, GFX = {high: 'High', medium: 'Medium', low: 'Low', classic: 'Classic'}, gfx = {want: 'auto', why: ''};
+const kept = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} return null; };
+const software = () => { try { const e = gl.getContext().getExtension('WEBGL_debug_renderer_info'), r = e ? gl.getContext().getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; return /swiftshader|llvmpipe|software|basic render/i.test(r); } catch (e) { return false; } };
+const gfxNow = () => look ? look.quality() : 'classic';
+function gfxTell() { const now = gfxNow(); gfxSel.options[0].textContent = 'Graphics: ' + GFX[now] + (look && look.probing ? ' (trying)' : ' (automatic)'); gfxSel.value = gfx.want; box.dataset.gfx = now; }
+// probed(level): look.js has finished trying the machine. 'classic' means even Low was too slow.
+function probed(level) { if (gfx.want !== 'auto') return; kept('gfx-auto', level); if (level === 'classic') newLook(false); gfxTell(); }
+function setGfx(want, quiet) {
+  if (!GFX[want]) want = 'auto'; gfx.want = want; if (!quiet) { kept('gfx', want); if (want === 'auto') kept('gfx-auto', null); }
+  let level = want; if (want === 'auto') { level = kept('gfx-auto'); if (!GFX[level]) level = software() ? (kept('gfx-auto', 'classic'), gfx.why = 'no graphics card', 'classic') : 'probe'; }
+  return (level === 'classic' ? newLook(false) : newLook(true, level)).then(v => { gfxTell(); return v; });
 }
-look3.firstChild.onclick = () => newLook(!look && look3.firstChild.getAttribute('aria-pressed') !== 'true');
+const lookKit = () => ({T, gl, scene, cam, canvas, box, look3, U, MIST, sky, rain, sunL, ambL, smoke, tufts, TROOPS, CLOSE, units, H, Y, X, Z, RAD, clamp, mix, hash, HT, GROUND: FRAG, calm, ctx, wake: () => { dirty = true; }, tell: gfxTell, probed, get era() { return era; }, get terr() { return terr; }, get mode() { return mode; }, get dist() { return dist; }, get aim() { return aim; }, get ve() { return ve; }, get light() { return light; }, get month() { return goal.m; }, get clock() { return tbLast; }, get ratio() { return ratio; }, get W() { return W; }, get H2() { return Hh; }});
+let lookOn = false;
+function newLook(v, q) {
+  lookOn = !!v; dirty = true;
+  if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=cf84298714'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
+}
+gfxSel.onchange = () => setGfx(gfxSel.value);
+// What the address asks for (the tests use these): ?graphics=high, medium, low, classic, auto, or probe to try the machine even without a graphics card. ?look=new&quality=... is the older spelling.
+function gfxStart() { const q = location.search, g = (q.match(/[?&]graphics=(\w+)/) || [])[1], old = /[?&]look=new\b/.test(q) ? (q.match(/[?&]quality=(\w+)/) || [])[1] || 'probe' : /[?&]look=classic\b/.test(q) ? 'classic' : null, forced = g || old;
+  if (forced === 'probe') { gfx.want = 'auto'; return newLook(true, 'probe').then(gfxTell); }
+  return setGfx(forced || kept('gfx') || 'auto', true); }
 const smooth = (a, b) => { unfollow(); const f = yawView; tween(450, k => { yawView = f + a * k; }); touched = true; };
 pad.onclick = e => { const c = e.target.closest('button')?.dataset.c; if (!c) return;
   if (c === 'mode') { if (mode === 'ground') { const f = ctx.frame(); f ? frame(f) : toAir(me.x, me.z, 3000, yawView, 34 * RAD, 1500); } else { placing = !placing; ui(); } }
@@ -940,12 +969,12 @@ function open(lat, lng, d) { follow = null; on = true; box.hidden = false; size(
 function close() { on = false; box.hidden = true; cancelAnimationFrame(raf); raf = 0; held.clear(); const p = mode === 'air' ? aim : me; return {at: geo(p.x, p.z), dist: mode === 'air' ? dist : 3000}; }
 addEventListener('resize', () => on && size());
 const pic = src => new Promise((y, n) => { const i = new Image(); i.onload = () => y(i); i.onerror = n; i.src = src; });
-const ready = Promise.all([pic('hills.png'), pic('ridges.png'), ctx.rows]).then(([a, b, r]) => { near = today = readGrid(a, NEAR); far = readGrid(b, FAR); rows = r; buildGround(); setLight(); return loadEra().catch(e => console.warn(e)); }).then(landscape).then(() => { if (/[?&]look=new\b/.test(location.search)) newLook(true, (location.search.match(/[?&]quality=(\w+)/) || [])[1]); });
+const ready = Promise.all([pic('hills.png'), pic('ridges.png'), ctx.rows]).then(([a, b, r]) => { near = today = readGrid(a, NEAR); far = readGrid(b, FAR); rows = r; buildGround(); setLight(); return loadEra().catch(e => console.warn(e)); }).then(landscape).then(gfxStart);
 return {ready, open, close, visit, pose, frame, stand, step, old, focus, follow: v => v === false ? unfollow() : typeof v === 'string' ? watch(v, true) : watch(hottest()), next: nextUnit, get following() { return follow ? follow.id : null; }, get on() { return on; }, get mode() { return mode; }, get frames() { return frames; }, loud: () => performance.now() - lastShot < 4000,
-  newLook, landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide, drift: r => { drift_ = calm ? 0 : r || 0; },
+  newLook, graphics: v => v ? setGfx(v) : gfxNow(), landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide, drift: r => { drift_ = calm ? 0 : r || 0; },
   at: (lat, lng) => { const x = X(lng), z = Z(lat); return screen(x, Y(x, z), z); }, behind: id => { const u = units[id];
     // With a battery, stand a few steps behind one gun and look along the row; with a line of men, stand well back.
     if (u?.guns) { const n = clamp(Math.floor(u.len / 4.4) + 1, 2, u.guns), w = (n % 2 ? 0 : u.len / (n - 1) / 2) + 5, c = -.6; return [geo(u.x + u.ax * w - u.fx * 8, u.z + u.az * w - u.fz * 8), Math.atan2(u.fx + u.ax * c, -(u.fz + u.az * c)) / RAD]; }
     return u && [geo(u.x - u.fx * 45, u.z - u.fz * 45), Math.atan2(u.fx, -u.fz) / RAD]; },
-  _: {cam, units, get look() { return look; }, get era() { return era; }, get terr() { return terr; }, crowd: {TROOPS, CLOSE, PP, PA, get dots() { return pn; }, get bursts() { return shells; }}, set: o => { if ('yaw' in o) yawView = o.yaw * RAD; if ('pitch' in o) pitch = o.pitch * RAD; if ('dist' in o) dist = o.dist; if ('fov' in o) cam.fov = o.fov; glide = null; dirty = true; }, H, X, Z, gl}};
+  _: {cam, units, get look() { return look; }, get light() { return light; }, get era() { return era; }, get terr() { return terr; }, crowd: {TROOPS, CLOSE, PP, PA, get dots() { return pn; }, get bursts() { return shells; }}, set: o => { if ('yaw' in o) yawView = o.yaw * RAD; if ('pitch' in o) pitch = o.pitch * RAD; if ('dist' in o) dist = o.dist; if ('fov' in o) cam.fov = o.fov; glide = null; dirty = true; }, H, X, Z, gl}};
 }
