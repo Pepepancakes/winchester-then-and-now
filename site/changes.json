@@ -1,0 +1,36 @@
+{
+  "form": "https://docs.google.com/forms/d/e/1FAIpQLSe7DYX1jQ9HlVodJ259A9PpagH8MmjwcA3u6iLlIDc9VIcwmQ/viewform",
+  "place_field": "entry.93883222",
+  "entries": [
+    {
+      "date": "2026-12-30",
+      "about": "Third Battle of Winchester",
+      "suggested": "Wilson’s cavalry keeps firing at Ramseur’s line after it has moved away. If it really was still firing, its position on the map is probably wrong.",
+      "status": "checking",
+      "result": "We are checking Wilson’s position, and when he was firing, against the sources."
+    },
+    {
+      "date": "2026-12-30",
+      "about": "Ruined Lutheran church",
+      "suggested": "There was a cemetery around the church during the war, but the map shows open grass.",
+      "status": "accepted",
+      "result": "Correct. The ruin stands inside the old Lutheran cemetery, where the earliest marked grave is from 1777. The graveyards will be added to the 3D view.",
+      "sources": [["Mount Hebron Cemetery, history", "https://mthebroncemetery.org/history"]]
+    },
+    {
+      "date": "2026-12-29",
+      "about": "General Banks’s headquarters",
+      "suggested": "Banks had his headquarters on Boscawen Street.",
+      "status": "changed",
+      "result": "The map now places it at the Seevers house, 230 West Boscawen Street, as the historic district’s register survey does."
+    },
+    {
+      "date": "2026-12-28",
+      "about": "Frederick County Courthouse",
+      "suggested": "No houses stood in front of the courthouse, and it had an iron fence around it.",
+      "status": "changed",
+      "result": "The yard in front is now open, with an iron fence. James E. Taylor’s 1864 sketch shows the fence, and a prisoner held there in 1862 wrote of the enclosure between the building and the street.",
+      "sources": [["Historical marker at the courthouse", "https://www.hmdb.org/m.asp?m=2659"]]
+    }
+  ]
+}
