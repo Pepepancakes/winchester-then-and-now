@@ -191,7 +191,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=ec1b294da7').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=b313b04c43').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -433,16 +433,21 @@ const units = {}; // id: {flag, yaw, sgn, last, moving, el}
 const drop = id => { const u = units[id]; scene.remove(u.flag); u.el.remove(); delete units[id]; };
 const mat4 = new T.Matrix4(), q4 = new T.Quaternion(), v3 = new T.Vector3(), s3 = new T.Vector3(), UPV = new T.Vector3(0, 1, 0);
 const hash = i => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); }, HT = Float32Array.from({length: 2400}, (_, i) => hash(i));
-let marching = false, fired = [];
+let marching = false, fired = [], seenBy = null;
 const SEG = new Float32Array(30), SEGY = new Float32Array(10), SEGQ = Array.from({length: 10}, () => new T.Quaternion());
 // Puts one figure in the scene: the finer one close by, none at all outside the view.
 const n = {}, eye = new T.Vector3(), side3 = new T.Vector3(), spin = new T.Quaternion(); let fineIn = 60, wideTan = 1;
 function place1(k, x, y, z, q, s, pose = 0, phase = 0, chance = 0, how = 1) {
   const dx = x - cam.position.x, dy = y - cam.position.y, dz = z - cam.position.z; const deep = dx * eye.x + dy * eye.y + dz * eye.z; if (deep < -5 * s || Math.abs(dx * side3.x + dy * side3.y + dz * side3.z) > Math.max(0, deep) * wideTan + 5 * s) return;
+  if (seenBy) seenBy.push(k, x, z, s, pose, phase);
   if (look && look.man(k, x, y, z, q, s, pose, phase, chance, how)) return;
+  // Classic knows fewer movements: a new one is shown by the nearest old one (a fall as the old tipping over, a man sitting as one crouched, a horse down as one laid on its side).
+  if (pose >= 20) { if (pose <= 28 || pose === 31) { const a = pose === 31 ? 1 : phase; q = tq2.copy(q).multiply(tip.setFromAxisAngle(XV, (pose === 31 || !ONBACK[pose - 20] ? -1 : 1) * 1.5 * a * a)); y += s * .13 * a; how = a; phase = chance; pose = 12; } else if (pose <= 30) { pose = 13; how = 1; } else pose = 10; }
+  else if (k === 'uc' || k === 'cc') { if (pose === 16) pose = 1; else if (pose === 7) pose = 6; else if (pose === 8) { q = tq2.copy(q).multiply(tip.setFromAxisAngle(ZV, 1.45 * phase)); y += s * .3 * phase; pose = 6; how = 0; } else if (pose === 9) pose = 5; else if (pose === 10) pose = 4; }
   let m = CLOSE[k], c = 'near ' + k; if (!m || m !== CLOSE.limber && dx * dx + dy * dy + dz * dz > fineIn * fineIn || (n[c] ||= 0) >= m.instanceMatrix.count) { m = TROOPS[k]; c = k; if (!m || (n[c] ||= 0) >= m.instanceMatrix.count) return; }
   const i = n[c]++; m.setMatrixAt(i, mat4.compose(v3.set(x, y, z), q, s3.set(s, s, s))); if (m.act) { const a = m.act.array, j = i * 4; a[j] = pose; a[j + 1] = phase; a[j + 2] = chance; a[j + 3] = how; }
 }
+const tq2 = new T.Quaternion(), ZV = new T.Vector3(0, 0, 1), ONBACK = [1, 1, 0, 0, 0, 1, 0, 1, 1], FALLT = [.9, 1, .9, 1.1, 1.1, 1.3, 2.1, 1.25, 1.2];
 const RELOAD = 20; // seconds: three rounds a minute was the drill book’s pace for a trained man
 // A gun’s crew, each in the place the drill gave him: [side, back, turn, pose]. The first swabs and rams at the muzzle, the second loads, two stand at the wheels, the gunner is at the trail and the last brings rounds from the limber.
 const CREW = [[.68, -1.98, 90], [-.95, -1.75, -90], [1.25, .75, 20], [-1.25, 1.05, -25], [.35, 2.75, 0], [-1.6, 4.2, 10]];
@@ -491,17 +496,69 @@ function meet(x, z, j, r, hx, hz, go, cw, cover, fx, fz, ax, az, s) {
   for (const o of F.ponds) { if (x < o.x0 || x > o.x1 || z < o.z0 || z > o.z1) continue; const p = o.p; let inside = false, bd = 1e9, bx = x, bz = z; for (let i = 0, k = p.length - 1; i < p.length; k = i++) { const a = p[i][0], b = p[i][1], c = p[k][0], d = p[k][1]; if (b > z !== d > z && x < (c - a) * (z - b) / (d - b) + a) inside = !inside; const u = c - a, v = d - b, t = clamp(((x - a) * u + (z - b) * v) / (u * u + v * v || 1), 0, 1), e = Math.hypot(a + u * t - x, b + v * t - z); if (e < bd) { bd = e; bx = a + u * t; bz = b + v * t; } } if (inside) { x = bx + (bx - x) / (bd || 1); z = bz + (bz - z) / (bd || 1); } }
   QX = x; QZ = z;
 }
-// The fallen. A share of the figures, never a count: where a unit stood under fire during a step, some of its figures go down and lie where the unit then was. Worked out once for a step from the planned movement, so it is the same however the step is played.
-// For each unit: [when (0 to 1), x, z, place along the line, rank, kind (1 a wounded man helped back), rear x, rear z] for each figure.
+// A place moved out of any house or pond it lies in: nobody falls, sits or walks inside a wall or in the water. Answers in QX, QZ.
+function clear(x, z) {
+  const F = terr; if (F) { for (let n = 0; n < 7; n++) { const l = F.solid.get(Math.floor(x / 20) * 10007 + Math.floor(z / 20)); if (!l) break; let hit = false; // houses in a row: out of one may be into the next, so try again, the long way out on a later try
+    for (let m = 0; m < l.length; m++) { const b = l[m], u = (x - b.x) * b.c + (z - b.z) * b.s, v = -(x - b.x) * b.s + (z - b.z) * b.c, du = b.w + .9 - Math.abs(u), dv = b.d + .9 - Math.abs(v); if (du <= 0 || dv <= 0) continue; hit = true; let p = u, q = v; if (du < dv === (n < 3 || n === 5)) p = (u < 0 ? -1 : 1) * (b.w + .95); else q = (v < 0 ? -1 : 1) * (b.d + .95); x = b.x + p * b.c - q * b.s; z = b.z + p * b.s + q * b.c; }
+    if (!hit) break; }
+  for (const o of F.ponds) { if (x < o.x0 || x > o.x1 || z < o.z0 || z > o.z1) continue; const p = o.p; let inside = false, bd = 1e9, bx = x, bz = z; for (let i = 0, k = p.length - 1; i < p.length; k = i++) { const a = p[i][0], b = p[i][1], c = p[k][0], d = p[k][1]; if (b > z !== d > z && x < (c - a) * (z - b) / (d - b) + a) inside = !inside; const u = c - a, v = d - b, t = clamp(((x - a) * u + (z - b) * v) / (u * u + v * v || 1), 0, 1), e = Math.hypot(a + u * t - x, b + v * t - z); if (e < bd) { bd = e; bx = a + u * t; bz = b + v * t; } } if (inside) { x = bx + (bx - x) / (bd || 1); z = bz + (bz - z) / (bd || 1); } } }
+  QX = x; QZ = z;
+}
+// The fallen. A share of the figures, never a count: where a unit stood under fire during a step, some of its figures go down. How many is worked out as before, from how long and how close the unit was under fire.
+// What is new is when and why each one falls. Each is tied where possible to something that can be seen: a round from a battery that is aimed at his unit (that round is then made to come down on him, see fire), or a volley from a company of the line facing him.
+// About half fall while the unit moves into the step, the rest in the first half minute of the standing fight that follows it, since that is when a person watches the guns and the lines fire. Once a step is over all of its fallen lie where they fell for the rest of the battle.
+// Worked out once for a step from the planned movement, so it is the same however the step is played. No record says who fell where or how: the places, the moments and the manner are drawn by lot.
+// For each unit REC numbers a figure: [moment (seconds on the battle clock from the start of the step), x, z, place along the line, rank, what becomes of him (0 lies there, 1 helped to the rear, 2 sits up, 3 crawls a little way, 4 limps to the rear), rear x, rear z, the blow's direction x, z,
+//   cause (0 musketry, 1 solid shot, 2 shell in the air, 3 shell on the ground, 4 canister, 5 not tied to anything), the way he falls (20 to 28; 40 a horse down, 41 a rider shot from the saddle), ground slope x, z, his own number, 1 if he carried the colours].
+const REC = 16, FLY = 380, STANDING = 34, sm01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const seedOf = id => { let seed = 0; for (let i = 0; i < id.length; i++) seed = (seed * 31 + id.charCodeAt(i)) % 997; return seed; };
+// A solid shot first touches the ground a little short of the line, skips through it at the height of a man and goes on in shorter and shorter bounds. g1: how far short. Returns the seconds from the gun to the line.
+// Where gun i stands along its battery’s row, as the row is drawn close by (a battery wider than its guns need is spread at 4.4 m a gun).
+const gunW = (len, G, i) => { const per = clamp(Math.floor(len / 4.4) + 1, 2, G); return i < per ? (i - (per - 1) / 2) * Math.max(len, 4.4 * (per - 1)) / Math.max(1, per - 1) : ((i + .5) / G - .5) * len; };
+const shotDelay = (kind, rng, r2) => kind === 4 ? rng / 300 : kind === 1 ? (rng - (18 + 22 * r2)) / FLY + (18 + 22 * r2) / 210 : rng / FLY;
 function fallen(bt, pl, i) {
-  if (pl._fall) return pl._fall; const M = window.Moves, N = 12, rest = M.rest(bt.b, i), ids = Object.keys(bt.b.at[i]), out = pl._fall = {}, S = [];
-  for (let m = 0; m <= N; m++) { const a = m < N ? M.at(pl, m / N) : pl.end, row = {}; for (const id of ids) { const st = a[id] || rest[id]; if (st) row[id] = [X(st.p[1]), Z(st.p[0]), st.p[2] * RAD, st.p[3], st.rout || 0, 1]; } S.push(row); }
-  ids.forEach((id, n) => { const U = bt.b.units[id]; if (U[2] === 2 && U[3] || !S[0][id]) return; const cum = [0]; let tot = 0;
-    for (let m = 0; m < N; m++) { const a = S[m][id]; let foot = 1e9, gun = 1e9, tx = 0, tz = 0; for (const jd of ids) { const V = bt.b.units[jd], b = S[m][jd]; if (V[0] === U[0] || !b) continue; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (V[2] === 2 && V[3]) gun = Math.min(gun, d); else if (d < foot) { foot = d; tx = b[0] - a[0]; tz = b[1] - a[1]; } }
-      a[5] = tx * Math.sin(a[2]) + tz * Math.cos(a[2]) < 0 ? -1 : 1; tot += (foot < 160 ? 1 : foot < 420 ? .55 : 0) * (1 + a[4] * .5) + (gun < 1300 ? .12 : 0); cum.push(tot); }
-    const many = Math.min(36, Math.round(tot / N * S[0][id][3] * .09)), F = out[id] = new Float32Array(many * 8);
-    for (let q = 0; q < many; q++) { const c = hash(n * 31.7 + q * 1.37 + i * 7.1) * tot; let m = 0; while (m < N - 1 && cum[m + 1] < c) m++; const fr = clamp((c - cum[m]) / (cum[m + 1] - cum[m] || 1), 0, 1), A = S[m][id], B = S[m + 1][id] || A, ang = A[2] + short(B[2] - A[2]) * fr, len = A[3] + (B[3] - A[3]) * fr, t = hash(n * 17.3 + q * 5.11 + i), r = hash(n + q * 2.9 + i * 3.3) < .5 ? 0 : 1, w = (t - .5) * len, bk = r * 1.25 + hash(q + n) * .6, sg = A[5];
-      F.set([(m + fr) / N, A[0] + (B[0] - A[0]) * fr + Math.cos(ang) * w - sg * Math.sin(ang) * bk, A[1] + (B[1] - A[1]) * fr - Math.sin(ang) * w - sg * Math.cos(ang) * bk, t, r, hash(q * 9.7 + n * 3.1 + i) < .25 ? 1 : 0, -sg * Math.sin(ang), -sg * Math.cos(ang)], q * 8); } });
+  if (pl._fall && (pl._fall._terr || !terr)) return pl._fall; const M = window.Moves, N = 12, rest = M.rest(bt.b, i), ids = Object.keys(bt.b.at[i]), out = pl._fall = {}, S = [], UN = bt.b.units, dur = (pl.dur || 6000) / 1000, t0 = i * 97, shots = new Map(), list = [], bearer = {};
+  for (let m = 0; m <= N; m++) { const a = m < N ? M.at(pl, m / N) : pl.end, row = {}; for (const id of ids) { const st = a[id] || rest[id]; if (st) row[id] = [X(st.p[1]), Z(st.p[0]), st.p[2] * RAD, st.p[3], st.rout || 0, 1, st.moving || st.limber ? 1 : 0]; } S.push(row); }
+  // what each battery is aimed at, at each of those moments: the nearest enemy within range, as when the guns are drawn
+  const guns = ids.filter(id => UN[id][2] === 2 && UN[id][3]), aim = S.map(row => { const o = {}; for (const g of guns) { const a = row[g]; if (!a || a[6]) continue; let bd = 3200, be = null; for (const jd of ids) { const b = row[jd]; if (!b || UN[jd][0] === UN[g][0]) continue; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d < bd) { bd = d; be = jd; } } if (be && bd > 1 && bd < 2600) (o[be] ||= []).push(g); } return o; });
+  // A round from battery g for the man at x, z of unit id: which gun and which of its shots comes nearest the moment wanted (or, in the standing fight, any shot of the first half minute), and when it reaches him.
+  const round = (g, id, m, x, z, want, salt) => { const a = S[m][g], G = UN[g][3], seed = seedOf(g), c = S[m][id], dC = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    const near = clamp(Math.floor(a[3] / 4.4) + 1, 2, G), lx = -(c[1] - a[1]) / (dC || 1), lz = (c[0] - a[0]) / (dC || 1); // the guns that are drawn close by, in a row square to their target
+    for (let tr = 0; tr < 6; tr++) { const gi = Math.floor(hash(salt + tr * 7.7) * near) % near, P = 11 + 7 * HT[gi * 3 + seed], h = HT[gi * 3 + seed + 1], gw = gunW(a[3], G, gi), gx = a[0] + lx * gw, gz = a[1] + lz * gw, rng = Math.hypot(x - gx, z - gz) || 1;
+      let k = want == null ? Math.ceil((t0 + dur + .4 - rng / FLY) / P + h) + Math.floor(hash(salt * 1.7 + tr * 3.1) * Math.max(1, Math.floor(STANDING / P))) : Math.round((t0 + want - rng / FLY) / P + h);
+      const r2 = hash(k * 3.31 + gi * 9.1 + seed), r3 = hash(k * 5.77 + gi * 1.9 + seed), kind = dC < 330 ? 4 : r3 < .42 ? 1 : r3 < .8 ? 2 : 3, tc = (k - h) * P + shotDelay(kind, rng, r2) - t0, key = seed * 1e7 + gi * 1e5 + k;
+      if (shots.has(key) || (want == null ? tc < dur + .3 || tc > dur + STANDING : tc <= 0 || tc >= dur)) continue;
+      shots.set(key, [x, z, kind, id]); return [tc, kind, (x - gx) / rng, (z - gz) / rng]; }
+    return null; };
+  // A volley from the line E for him: a company of it that fires together if there is one, and the moment its fire reaches him.
+  const volley = (E, m, x, z, want, salt) => { const b = S[m][E], cav = UN[E][2] === 1, rf = cav ? .4 : 1, per = Math.min(Math.floor(b[3] / (cav ? 1.5 : .78) / 2) * 2 + 1, cav ? 220 : 700), nC = Math.max(1, Math.ceil(per / 40)), sd = seedOf(E), T = RELOAD / rf; let best = null, bs = 1e9;
+    // every company of that line loads and fires on its own count: the one whose fire comes nearest the moment wanted, a company that fires together before one that fires by file or at will
+    for (let c = 0; c < nC; c++) { const cm = HT[c * 7 + 13 + sd % 50], hc = HT[c * 7 + 11] + (cm < .3 ? .015 : cm < .6 ? .22 : .25), w = (Math.min(per - 1, c * 40 + 20) / Math.max(1, per - 1) - .5) * b[3], ex = b[0] + Math.cos(b[2]) * w, ez = b[1] - Math.sin(b[2]) * w, d = Math.hypot(x - ex, z - ez) || 1; if (d > 520) continue;
+      const n = want == null ? Math.ceil((t0 + dur + .3) / T + hc) + (hash(salt * 2.3 + c) < .3 ? 1 : 0) : Math.round((t0 + want) / T + hc), tc = (n - hc) * T - t0 + .12 + d / 400 + hash(salt * 3.1) * (cm < .3 ? .3 : 1.5), score = (want == null ? hash(salt * 1.9 + c * 7.3) * 1.5 + d / 40 : Math.abs(tc - want) + d / 200) + (cm < .3 ? 0 : 1.5);
+      if ((want == null ? tc > dur && tc < dur + STANDING + 8 : tc > 0 && tc < dur) && score < bs) { bs = score; best = [tc, 0, (x - ex) / d, (z - ez) / d]; } }
+    return best; };
+  ids.forEach((id, n) => { const U = UN[id]; if (U[2] === 2 && U[3] || !S[0][id]) return; const cum = [0], fe = [], fd = [], gd = [], cav = U[2] === 1; let tot = 0;
+    for (let m = 0; m <= N; m++) { const a = S[m][id]; let foot = 1e9, gun = 1e9, tx = 0, tz = 0, who = null; for (const jd of ids) { const V = UN[jd], b = S[m][jd]; if (V[0] === U[0] || !b) continue; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (V[2] === 2 && V[3]) gun = Math.min(gun, d); else if (d < foot) { foot = d; tx = b[0] - a[0]; tz = b[1] - a[1]; who = jd; } }
+      a[5] = tx * Math.sin(a[2]) + tz * Math.cos(a[2]) < 0 ? -1 : 1; fe.push(who); fd.push(foot); gd.push(gun); if (m < N) { tot += (foot < 160 ? 1 : foot < 420 ? .55 : 0) * (1 + a[4] * .5) + (gun < 1300 ? .12 : 0); cum.push(tot); } }
+    const many = Math.min(36, Math.round(tot / N * S[0][id][3] * .09)), F = new Float32Array(many * REC), E = S[N][id], endHot = E[4] < .3 && (fd[N] < 420 || gd[N] < 1300 || aim[N][id]), nMove = endHot ? Math.round(many * .45) : many; if (!many) return; out[id] = F; list.push({id, side: U[0], cav, F});
+    const write = (q, tc, x, z, t, r, sg, ang, ev, mate) => { const o = q * REC, hv = hash(q * 6.1 + n * 2.3 + i * 1.7), hk = hash(q * 9.7 + n * 3.1 + i), cause = ev ? ev[1] : 5, rx = -sg * Math.sin(ang), rz = -sg * Math.cos(ang); let v, kind;
+      if (cav) { v = hv < .4 ? 40 : 41; kind = hk < .35 ? 2 : 0; } else { v = cause === 1 ? (hv < .45 ? 27 : hv < .75 ? 20 : 21) : cause === 2 || cause === 3 ? (hv < .55 ? 27 : hv < .8 ? 24 : 25) : cause === 4 ? [20, 21, 24, 25][hv * 4 | 0] : [20, 21, 22, 23, 24, 25, 26][hv * 7 | 0];
+        kind = hk < .1 ? 1 : hk < .25 ? 4 : hk < .4 ? 2 : hk < .5 ? 3 : 0; if ((kind === 1 || kind === 4) && cause >= 1 && cause <= 3 || kind === 2 && !ONBACK[v - 20] || kind === 3 && (ONBACK[v - 20] || v === 24)) kind = 0; }
+      F.set([tc, x, z, t, r, kind, rx, rz, ev ? ev[2] : -rx, ev ? ev[3] : -rz, cause, v, (H(x + 1.5, z) - H(x - 1.5, z)) / 3, (H(x, z + 1.5) - H(x, z - 1.5)) / 3, hash(q * 3.77 + n * 5.3 + i * 1.1), 0], o); return mate; };
+    let q = 0; while (q < many) { const h5 = hash(q * 4.3 + n * 1.9 + i * 2.7), salt = q * 2.71 + n * 13.7 + i * 5.9, moving = q < nMove; let m, fr, A, B;
+      if (moving) { const c = hash(n * 31.7 + q * 1.37 + i * 7.1) * tot; m = 0; while (m < N - 1 && cum[m + 1] < c) m++; fr = clamp((c - cum[m]) / (cum[m + 1] - cum[m] || 1), 0, 1); A = S[m][id]; B = S[m + 1][id] || A; } else { m = N; fr = 0; A = B = E; }
+      const ang = A[2] + short(B[2] - A[2]) * fr, len = A[3] + (B[3] - A[3]) * fr, sg = A[5], gap = cav ? 1.5 : .78; let t = hash(n * 17.3 + q * 5.11 + i), r = hash(n + q * 2.9 + i * 3.3) < .5 ? 0 : 1;
+      const at = (t, r, jit) => { const w = (t - .5) * len, bk = r * (cav ? 3.4 : 1.25) + jit * .6; clear(A[0] + (B[0] - A[0]) * fr + Math.cos(ang) * w - sg * Math.sin(ang) * bk, A[1] + (B[1] - A[1]) * fr - Math.sin(ang) * w - sg * Math.cos(ang) * bk); return [QX, QZ]; };
+      const flagMan = !moving && q === nMove && !cav && many - nMove > 1; if (flagMan) { t = .5 + .9 / Math.max(1, len); r = 0; }
+      let [x, z] = at(t, r, flagMan ? -1.2 : hash(q + n)), tc = moving ? (m + fr) / N * dur : dur + .5 + STANDING * hash(salt) ** 1.6, ev = null; const bl = aim[m][id], near = fd[m] < 420 && fe[m];
+      if (bl && (!near || h5 < .35)) ev = round(bl[Math.floor(hash(salt * 1.3) * bl.length) % bl.length], id, m, x, z, moving ? tc : null, salt); if (!ev && near) ev = volley(fe[m], m, x, z, moving ? tc : null, salt); if (ev) tc = ev[0];
+      // the first to fall in the standing fight of a line of foot carries the colours: they go down with him and the next man takes them up
+      if (flagMan) { write(q, tc, x, z, t, 2, sg, ang, ev); F[q * REC + 15] = 1; bearer[id] = tc; q++; continue; }
+      write(q, tc, x, z, t, r, sg, ang, ev); q++;
+      // one round takes more than one man: a solid shot the file behind or in front, a shell or canister the men on either side
+      if (ev && ev[1] >= 1) { const more = ev[1] === 1 ? (h5 < .6 ? 1 : 0) : Math.floor(hash(salt * 4.1) * 3); for (let c = 0; c < more && q < many; c++) { const t2 = clamp(t + (ev[1] === 1 ? 0 : (c ? -1 : 1) * (1 + Math.floor(hash(salt + c) * (ev[1] === 4 ? 4 : 2))) * gap / Math.max(gap, len)), 0, 1), r2 = ev[1] === 1 ? 1 - r : hash(salt * 5.3 + c) < .5 ? 0 : 1, [x2, z2] = at(t2, r2, hash(q + n));
+        write(q, tc + .04 + .07 * c, x2, z2, t2, r2, sg, ang, ev[1] === 1 ? ev : [tc, ev[1], (x2 - x) || ev[2], (z2 - z) || ev[3]]); if (ev[1] !== 1) { const o = q * REC, l = Math.hypot(F[o + 8], F[o + 9]) || 1; F[o + 8] /= l; F[o + 9] /= l; } q++; } } } });
+  Object.defineProperties(out, {_shots: {value: shots}, _list: {value: list}, _bearer: {value: bearer}, _dur: {value: dur}, _terr: {value: !!terr}});
   return out;
 }
 // Smoke, flashes, thrown earth and shot are all points, placed afresh each frame from how long ago each thing happened on the battle clock: nothing is kept from frame to frame.
@@ -511,41 +568,87 @@ const dot = (x, y, z, size, alpha, tint) => { if (pn >= PUFFS || alpha <= 0) ret
 const cloud = (x, y, z, s, t, l, vx, vz, thin, hot) => { if (t < 0 || t > l) return; const k = t / l, r = 1 - Math.exp(-t * 2.5), h = hot && t < .11; dot(x + t * s * .5 + vx * r, y + t * s * .55, z + vz * r, s * (h ? (thin ? .9 : 2.6) : 3.5 + 9 * k), h ? 2 : (thin ? .68 : .8) * Math.min(1, k * 8) * (1 - k), 0); };
 // Earth thrown up where something strikes: a few brown points that jump and fall back.
 const spurt = (x, y, z, s, t, big) => { if (t < 0 || t > 1.5) return; for (let q = 0; q < 3; q++) { const l = .9 + q * .3, up = (2.2 + q * 1.6) * big; if (t < l) dot(x + (q - 1) * s * .5 * t, y + s * (up * t - 2.2 * big * t * t + .3), z + (1 - q) * s * .4 * t, s * (1.1 + 2.2 * t) * big, .78 * (1 - t / l), 1); } };
-const HITS = new Float32Array(64 * 5), MINE = new Int8Array(12), GONE = new Uint8Array(1500), tip = new T.Quaternion(), XV = new T.Vector3(1, 0, 0); let hits = 0, nh = 0, shells = 0, owed = 0, lastShot = -1e9, fresh = 0, tbLast = 0, idle0 = -1, idleKey = null;
+const HITS = new Float32Array(64 * 5), MINE = new Int8Array(12), GONE = new Uint8Array(1500), GC = new Float32Array(1500), CL = new Float32Array(1500), tip = new T.Quaternion(), XV = new T.Vector3(1, 0, 0); let hits = 0, nh = 0, shells = 0, owed = 0, lastShot = -1e9, fresh = 0, tbLast = 0, idle0 = -1, idleKey = null;
 const hit = (x, z, t, n, kind) => { if (hits < 64 && t >= 0 && t < 3.6) { const o = hits++ * 5; HITS[o] = x; HITS[o + 1] = z; HITS[o + 2] = t; HITS[o + 3] = n; HITS[o + 4] = kind; } };
 // Each gun fires on its own beat of the battle clock. Returns the seconds since its last shot and sets SHOTN to that shot’s number.
-let SHOTN = 0; const beat = (u, i, tb) => { const P = 11 + 7 * HT[i * 3 + u.seed], v = (tb + HT[i * 3 + u.seed + 1] * P) / P; SHOTN = Math.floor(v); return (v - SHOTN) * P; };
-// What a battery’s fire does at the other end. Under about 350 yards canister: a fan of dust kicked up in front of the guns. Farther off solid shot, which strikes, throws up earth and skips on, or shell, which bursts over the line or on the ground with a flash, smoke and a ring of dust.
-// The 12-pounder’s shot left at about 440 m a second and slowed quickly; 380 is used for the whole flight. Where each round lands along the enemy’s line is drawn by lot: no record says where single rounds fell.
-function fire(o, n, tb) {
-  const e = o.tg, d = o.td, u = units[o.id], S = clamp(units[e.id]?.s || u.s || 1, 1, 30), dx = (e.x - o.x) / d, dz = (e.z - o.z) / d, ea = e.p[2] * RAD, la = o.p[2] * RAD, tf = d / 380;
-  for (let i = 0; i < o.guns; i++) { const since = beat(u, i, tb), k = SHOTN, r1 = hash(k * 7.13 + i * 3.7 + u.seed), r2 = hash(k * 3.31 + i * 9.1 + u.seed), r3 = hash(k * 5.77 + i * 1.9 + u.seed), t = since - tf;
-    const w = (r1 - .5) * e.p[3] * .9, over = (r2 - .5) * 50 * (.5 + d / 1500), tx = e.x + Math.cos(ea) * w + dx * over, tz = e.z - Math.sin(ea) * w + dz * over, gw = ((i + .5) / o.guns - .5) * o.p[3], gx = o.x + Math.cos(la) * gw, gz = o.z - Math.sin(la) * gw;
-    if (d < 330) { if (since < 2.4) { for (let q = 0; q < 10; q++) { const far = 25 + (q + hash(k + q * 1.3 + i)) * 26, off = (hash(k * 2.1 + q * 7.7 + i) - .5) * .32, a = since - far / 300, c = Math.cos(off), sn = Math.sin(off), px = gx + (dx * c - dz * sn) * far, pz = gz + (dz * c + dx * sn) * far; if (a > 0 && a < 1.1 && far < d + 30) dot(px, Y(px, pz) + S * (.4 + a * 1.4), pz, S * (1.2 + 2.6 * a), .6 * (1 - a / 1.1), 1); } hit(tx, tz, since - d / 300, n, 0); } continue; }
-    if (t < -tf || t > 6) continue; const ty = Y(tx, tz);
-    if (r3 < .42) { // solid shot: seen in the air as a dark speck, then three strikes, each shorter and smaller
-      for (let m = 0; m < 3; m++) { const d0 = m < 2 ? 0 : 50, d1 = m === 0 ? 0 : m === 1 ? 50 : 85, a0 = m ? (m - 1) * .5 : -tf, f = (t - a0) / (m * .5 - a0), x0 = m ? tx + dx * d0 : gx, z0 = m ? tz + dz * d0 : gz, x1 = tx + dx * d1, z1 = tz + dz * d1;
-        if (f > 0 && f <= 1) { const px = x0 + (x1 - x0) * f, pz = z0 + (z1 - z0) * f; dot(px, Y(px, pz) + S * .4 + (m ? 3 / m * S : d * .012) * 4 * f * (1 - f) + (m ? 0 : S * (1 - f)), pz, S * .42, .95, 2); }
-        spurt(x1, Y(x1, z1), z1, S, t - m * .5, 1 - m * .25); }
-      hit(tx, tz, t, n, 1); continue; }
-    if (t < 0) continue; const air = r3 < .8, hb = air ? S * (5 + 6 * r2) : S * .7, by = ty + hb;
-    if (t < (S > 3 ? .3 : .1)) dot(tx, by, tz, S * (air ? 4.5 : 5.5) * (S > 3 ? 1.5 : 1), 2, 0);
+let SHOTN = 0, TNOW = 0, idleFix = null; const beat = (u, i, tb) => { const P = 11 + 7 * HT[i * 3 + u.seed], v = (tb + HT[i * 3 + u.seed + 1] * P) / P; SHOTN = Math.floor(v); return (v - SHOTN) * P; };
+// What a battery’s fire does at the other end. Under about 350 yards canister: a fan of dust kicked up in front of the guns. Farther off solid shot or shell.
+// Solid shot is seen all the way: a dark ball with a short streak behind it, rising a little and coming down to graze the ground short of the line (earth and dust thrown up), skipping through the line at the height of a man, and on in three shorter bounds, each with its own dust, until it rolls out.
+// Shell comes over with a thread of fuse smoke and bursts above the line (a flash, a ball of smoke that drifts, fragments driving down and forward into the ground) or on the ground (a flash, a fountain of earth, dark smoke that hangs, a ring of dust).
+// The 12-pounder’s shot left at about 440 m a second and slowed quickly; 380 is used for the flight to the first graze, then 210, 130 and 80 for the bounds. Where each round lands along the enemy’s line is drawn by lot, except a round that fells a man (see fallen): that one comes down where he stands. No record says where single rounds fell.
+const BND = [0, 1.25, 1.0, .5];
+function fire(o, n, tb, bound) {
+  const e = o.tg, d = o.td, u = units[o.id], S = clamp(units[e.id]?.s || u.s || 1, 1, 30), cx = (e.x - o.x) / d, cz = (e.z - o.z) / d, ea = e.p[2] * RAD, la = o.p[2] * RAD;
+  for (let i = 0; i < o.guns; i++) { const since = beat(u, i, tb), k = SHOTN, r1 = hash(k * 7.13 + i * 3.7 + u.seed), r2 = hash(k * 3.31 + i * 9.1 + u.seed), r3 = hash(k * 5.77 + i * 1.9 + u.seed);
+    const w = (r1 - .5) * e.p[3] * .9, over = (r2 - .5) * 50 * (.5 + d / 1500), gw = gunW(o.p[3], o.guns, i), gx = o.x + (u.ax ?? Math.cos(la)) * gw, gz = o.z + (u.az ?? -Math.sin(la)) * gw; let tx = e.x + Math.cos(ea) * w + cx * over, tz = e.z - Math.sin(ea) * w + cz * over;
+    const b = bound && bound.get(u.seed * 1e7 + i * 1e5 + k), own = b && b[3] === e.id; if (own) { tx = b[0]; tz = b[1]; }
+    const rng = Math.hypot(tx - gx, tz - gz) || 1, dx = (tx - gx) / rng, dz = (tz - gz) / rng, wpx = Math.hypot(tx - cam.position.x, tz - cam.position.z, cam.position.y - Y(tx, tz)) * 2 * Math.tan(cam.fov * RAD / 2) / Hh, ball = Math.max(S * .42, 4.5 * wpx), gapT = Math.max(.012, 5 * wpx / FLY); // a ball is drawn at least some pixels across, with a streak behind it long enough to see which way it goes
+    if (d < 330) { if (since < 2.6) { for (let q = 0; q < 16; q++) { const far = 18 + (q + hash(k + q * 1.3 + i)) * 17, off = (hash(k * 2.1 + q * 7.7 + i) - .5) * .34, a = since - far / 300, c = Math.cos(off), sn = Math.sin(off), px = gx + (dx * c - dz * sn) * far, pz = gz + (dz * c + dx * sn) * far; if (a > 0 && a < 1.1 && far < rng + 40) { dot(px, Y(px, pz) + S * (.3 + a * 1.5), pz, S * (1.1 + 2.8 * a), .6 * (1 - a / 1.1), 1); if (a < .2 && !(q & 3)) dot(px, Y(px, pz) + S * .3, pz, S * .5, .5, 2); } } hit(tx, tz, since - rng / 300, n, 0); } continue; }
+    const tf = rng / FLY, ty = Y(tx, tz);
+    if (r3 < .42) { // solid shot
+      const g1 = 18 + 22 * r2, T1 = (rng - g1) / FLY, t = since - T1; if (t > 7) continue; const far = [-g1, 35 + 25 * r1, 80 + 25 * r1, 105 + 25 * r1], at = [0, (g1 + far[1]) / 210, 0, 0]; at[2] = at[1] + 45 / 130; at[3] = at[2] + 25 / 80;
+      for (let m = 0; m < 4; m++) { const x1 = tx + dx * far[m], z1 = tz + dz * far[m], x0 = m ? tx + dx * far[m - 1] : gx, z0 = m ? tz + dz * far[m - 1] : gz, a0 = m ? at[m - 1] : -T1, a1 = at[m], f = (t - a0) / (a1 - a0);
+        if (f > 0 && f <= 1) for (let c = 0; c < 7; c++) { const g = f - c * gapT / (a1 - a0); if (g < 0) break; const px = x0 + (x1 - x0) * g, pz = z0 + (z1 - z0) * g; dot(px, Y(px, pz) + S * .35 + (m ? BND[m] * S : rng * .012) * 4 * g * (1 - g) + (m ? 0 : S * .8 * (1 - g)), pz, ball * (1 - c * .1), c ? .62 - c * .09 : .95, 2); }
+        const ta = t - a1; if (ta > 0) { spurt(x1, Y(x1, z1), z1, S, ta, 1 - m * .2); if (ta < 3.2) dot(x1 + dx * S * 2.5 * (1 - Math.exp(-ta * 2)) + ta * S * .3, Y(x1, z1) + S * (.5 + ta * .5), z1 + dz * S * 2.5 * (1 - Math.exp(-ta * 2)), S * (1.6 + 2.4 * ta) * (1 - m * .15), .5 * Math.min(1, ta * 10) * (1 - ta / 3.2), 4); } }
+      const tr = t - at[3]; if (tr > 0 && tr < 1.2) { const g = tr / 1.2, far2 = far[3] + 14 * (1 - (1 - g) * (1 - g)), px = tx + dx * far2, pz = tz + dz * far2; dot(px, Y(px, pz) + S * .12, pz, ball, .95, 2); }
+      hit(tx, tz, t - g1 / 210, n, 1); continue; }
+    const t = since - tf, air = r3 < .8, hb = air ? S * (own ? 3.2 + 2.5 * r2 : 5 + 6 * r2) : S * .7, by = ty + hb; if (t > 13) continue;
+    if (t < 0) { for (let c = 0; c < 6; c++) { const g = 1 + t / tf - c * gapT * 1.3 / tf; if (g < 0) break; const px = gx + (tx - gx) * g, pz = gz + (tz - gz) * g, py = Y(px, pz) * (1 - g) + ty * g + S * 1.1 * (1 - g) + hb * g + rng * .02 * 4 * g * (1 - g); c ? dot(px, py, pz, ball * (.9 + c * .5), .34 - c * .05, 0) : dot(px, py, pz, ball * .8, .95, 2); } continue; }
+    if (t < (S > 3 ? .3 : .12)) dot(tx, by, tz, S * (air ? 4.5 : 5.5) * (S > 3 ? 1.5 : 1), 2, 0);
     if (t < 5.5) { shells++; const r = 1 - Math.exp(-t * 2.2); dot(tx + t * S * .5, by + t * S * .45 + (air ? 0 : r * S * 1.5), tz, S * (3 + 5.5 * r + t * .5), .72 * (S > 3 ? 1.3 : 1) * Math.min(1, t * 12) * (1 - t / 5.5) ** .7, air ? 0 : 3); }
-    if (t < 1.4) { const R = S * (air ? 4 + 3 * r1 : 7.5) * (1 - Math.exp(-t * 3.2)), ring = air ? 5 : 9; for (let q = 0; q < ring; q++) { const a = (q + r1) / ring * 6.283, px = tx + Math.cos(a) * R * (air ? .4 + hash(k + q * 3.3) : 1), pz = tz + Math.sin(a) * R * (air ? .4 + hash(k + q * 5.1) : 1); dot(px, Y(px, pz) + S * (.35 + t * .7), pz, S * (air ? .9 + t : 1.5 + 2.2 * t), .75 * (1 - t / 1.4), 1); } }
+    if (air) { // the fragments: dark specks driving forward and down from the burst, and a spurt of dust where each comes to the ground
+      for (let q = 0; q < 7; q++) { const a = (hash(k * 1.9 + q * 3.3 + i) - .5) * 1.5, c = Math.cos(a), sn = Math.sin(a), reach = hb * (.5 + 1.6 * hash(k + q * 5.1)), px1 = tx + (dx * c - dz * sn) * reach, pz1 = tz + (dz * c + dx * sn) * reach, tg = .16 + .2 * hash(k * 2.7 + q), f = t / tg;
+        if (f < 1) dot(tx + (px1 - tx) * f, by + (Y(px1, pz1) - by) * f * f, tz + (pz1 - tz) * f, Math.max(S * .22, 2 * wpx), .9, 2); else if (t - tg < .9) { const ta = t - tg; dot(px1, Y(px1, pz1) + S * (.3 + ta * 1.1), pz1, S * (.8 + 1.8 * ta), .6 * (1 - ta / .9), 1); } } }
+    else { spurt(tx, ty, tz, S * 1.4, t, 1.5); spurt(tx + dz * S, ty, tz - dx * S, S, t * .85, 1.9); if (t > 1) dot(tx + t * S * .25, ty + S * (.8 + t * .22), tz, S * (2.2 + .35 * t), .34 * Math.min(1, t - 1) * (1 - t / 13), 3); // what is left smoulders for a while
+      if (t < 1.4) { const R = S * 7.5 * (1 - Math.exp(-t * 3.2)); for (let q = 0; q < 9; q++) { const a = (q + r1) / 9 * 6.283, px = tx + Math.cos(a) * R, pz = tz + Math.sin(a) * R; dot(px, Y(px, pz) + S * (.35 + t * .7), pz, S * (1.5 + 2.2 * t), .75 * (1 - t / 1.4), 1); } } }
     hit(tx, tz, t, n, air ? 2 : 3); if (t < fresh) heard('boom', tx, tz);
   }
 }
+// The fallen and the wounded, drawn from the lists above: those of this step by how long ago each one was hit, those of every earlier step where they came to rest. Nothing is remembered from frame to frame.
+// A man who is killed goes down in one of nine ways and lies as the ground slopes. Of the wounded one sits up after a while, one drags himself a few yards, one limps to the rear by himself and one is helped there by a comrade, who then goes back to the line; they sit down some hundred yards behind it.
+// A trooper’s horse goes down with him, or he is shot from the saddle and the horse bolts.
+// From far off, where one figure stands for many, fewer are drawn, enlarged like the standing ones.
+const slopeQ = new T.Quaternion(), bq = new T.Quaternion(), nrm = new T.Vector3(); let laid = 0;
+function bodies(bt, tnow, T0) {
+  const M = window.Moves; laid = 0; if (!bt.plan || !M?.ready) return; const cx = cam.position.x, cy = cam.position.y, cz = cam.position.z, kf = (mode === 'ground' ? .0075 : .0062) * cam.fov / (mode === 'ground' ? 58 : 45);
+  for (let j = bt.i; j >= 0; j--) { let D = null; try { D = fallen(bt, j === bt.i ? bt.plan : M.plan(bt.b, j), j); } catch (e) { continue; } const old = bt.i - j;
+    for (const E of D._list) { const F = E.F, side = E.side, horse = side + 'c';
+      for (let q = 0, c = 0; q < F.length; q += REC, c++) { const age = old ? 1e4 : tnow - F[q]; if (age < 0) continue; let px = F[q + 1], pz = F[q + 2]; const dx = px - cx, dz = pz - cz, d2 = dx * dx + dz * dz; if (old > 1 && d2 > 1.2e6) continue;
+        const gy = Y(px, pz), s0 = Math.hypot(dx, dz, cy - gy) * kf, s = clamp(s0 < 1.6 ? s0 : s0 < 7.44 ? 1.6 + (s0 - 1.6) * .6 : Math.min(s0, 5.1 + (s0 - 7.44) * 1.141), 1, 42), wide = Math.pow(2, Math.round(Math.log2(s) - .25)); if (wide > 2 && c % (wide / 2) || old && s > 5 && c % 4 || old > 1 && s > 12) continue;
+        const kind = F[q + 5], v = F[q + 11], seed = F[q + 14], tall = s * (.94 + seed * .12), rx = F[q + 6], rz = F[q + 7], off = s > 2.5 && !old ? Math.min(s, 14) * 1.1 * (.4 + (c % 5) * .3) : 0; px += rx * off; pz += rz * off; laid++;
+        const face = Math.atan2(rx, rz) + (seed - .5) * (v === 27 ? 0 : 1.6), lie = yaw => { nrm.set(-F[q + 12] * ve, 1, -F[q + 13] * ve).normalize(); return bq.setFromAxisAngle(UPV, yaw).premultiply(slopeQ.setFromUnitVectors(UPV, nrm)); };
+        if (E.cav) { // the horse, then the man
+          const right = [Math.cos(face), -Math.sin(face)];
+          if (v === 40) place1(horse, px, Y(px, pz), pz, lie(face), tall, 8, Math.min(1, age / 1.4), seed, 1);
+          else if (age < 15 && !calm) { const a = Math.atan2(rx, rz) + (seed - .5) * 1.8, hx = Math.sin(a), hz = Math.cos(a), far = 2 + 9.5 * age - 6 * (1 - Math.exp(-age)), wx = px + hx * far, wz = pz + hz * far; let f = far / 4.2 + seed; f -= Math.floor(f); place1(horse, wx, Y(wx, wz), wz, bq.setFromAxisAngle(UPV, Math.atan2(-hx, -hz)), tall, 7, f, seed, 1); }
+          const mx = px + right[0] * .9 * s, mz = pz + right[1] * .9 * s, sat = kind === 2 ? age - 6 - 6 * seed : -1;
+          if (sat > 1.6) place1(side, mx, Y(mx, mz), mz, lie(face + 1.2), tall, 30, T0 * .13 + seed, seed, 1); else if (sat > 0) place1(side, mx, Y(mx, mz), mz, lie(face + 1.2), tall, 29, sat / 1.6, seed, 8); else place1(side, mx, Y(mx, mz), mz, lie(face + 1.2), tall, 28, Math.min(1, age / FALLT[8]), seed, 1);
+          continue; }
+        if (kind === 1 || kind === 4) { // the walking wounded: hit, he doubles over, then goes to the rear, and sits down there
+          if (old > 1) continue; const R = 85 + 60 * seed, sp = kind === 1 ? 1.1 : .85, far = Math.max(0, age - 1.2) * sp;
+          if (age < 1.2) { place1(side, px, gy, pz, bq.setFromAxisAngle(UPV, face), tall, 13, 0, seed, Math.min(1, age * 5)); continue; }
+          if (far < R && !calm) { clear(px + rx * far, pz + rz * far); const wx = QX, wz = QZ, yw = Math.atan2(-rx, -rz); bq.setFromAxisAngle(UPV, yw); let f = far / (1.0 * s) + seed; f -= Math.floor(f); place1(side, wx, Y(wx, wz), wz, bq, tall, 14, f, seed, 1); if (kind === 1) { const hx = wx - rz * .55 * s, hz = wz + rx * .55 * s; place1(side, hx, Y(hx, hz), hz, bq, s, 8, f, HT[(c * 13 + 7) % 2300], 1); } continue; }
+          clear(px + rx * R, pz + rz * R); const wx = QX, wz = QZ; place1(side, wx, Y(wx, wz), wz, bq.setFromAxisAngle(UPV, Math.atan2(rx, rz) + (seed - .5) * 3), tall, 30, T0 * .13 + seed, seed, 1);
+          if (kind === 1 && !calm) { const back = R - (age - 1.2 - R / sp) * 1.4; if (back > 2 && back < R) { const hx = px + rx * back - rz * 1.5 * s, hz = pz + rz * back + rx * 1.5 * s; let f = (R - back) / (1.065 * s) + seed; f -= Math.floor(f); place1(side, hx, Y(hx, hz), hz, bq.setFromAxisAngle(UPV, Math.atan2(rx, rz)), s, 1, f, HT[(c * 13 + 7) % 2300], 1); } }
+          continue; }
+        const yaw = v === 27 ? Math.atan2(-F[q + 8], -F[q + 9]) : face, k = Math.min(1, age / FALLT[v - 20]), t2 = age - FALLT[v - 20] - 4 - 6 * seed;
+        if (kind === 2 && t2 > 0) { t2 > 1.6 ? place1(side, px, gy, pz, lie(yaw), tall, 30, T0 * .13 + seed, seed, 1) : place1(side, px, gy, pz, lie(yaw), tall, 29, t2 / 1.6, seed, v - 20); continue; }
+        if (kind === 3 && t2 > -3) { const far = Math.min(13, (t2 + 3) * .32), turn = sm01(0, 5, far), yw = yaw + short(Math.atan2(-rx, -rz) - yaw) * turn, hx = -Math.sin(yw), hz = -Math.cos(yw), wx = px + rx * far * turn + hx * far * (1 - turn) * .3, wz = pz + rz * far * turn + hz * far * (1 - turn) * .3; let f = far / (.8 * s); f -= Math.floor(f);
+          far < 13 && !calm ? place1(side, wx, Y(wx, wz), wz, lie(yw), tall, 31, f, seed, 1) : place1(side, wx, Y(wx, wz), wz, lie(yw), tall, 22, 1, seed, 1); continue; }
+        place1(side, px, gy, pz, lie(yaw), tall, v, k, seed, 1); } } }
+}
 function troops(dt, now) {
-  const bt = ctx.bt(), kk = bt ? bt.k ?? 1 : 1; marching = false; pn = 0; hits = 0; shells = 0; for (const k in n) n[k] = 0; cam.getWorldDirection(eye); side3.setFromMatrixColumn(cam.matrixWorld, 0); wideTan = Math.tan(cam.fov * RAD / 2) * cam.aspect * 1.04; fineIn = 60 * clamp((mode === 'ground' ? 58 : 45) / cam.fov, 1, 3);
+  const bt = ctx.bt(), kk = bt ? bt.k ?? 1 : 1; marching = false; pn = 0; if (seenBy) seenBy.length = 0; hits = 0; shells = 0; for (const k in n) n[k] = 0; cam.getWorldDirection(eye); side3.setFromMatrixColumn(cam.matrixWorld, 0); wideTan = Math.tan(cam.fov * RAD / 2) * cam.aspect * 1.04; fineIn = 60 * clamp((mode === 'ground' ? 58 : 45) / cam.fov, 1, 3);
   // The battle clock, in seconds: it runs with the step, stops when the step is held or paused, runs backward if the step is dragged back, and runs on by the wall clock once the step is over so that a standing fight does not freeze.
   if (bt && kk >= 1) { const key = bt.e.id + bt.i; if (idle0 < 0 || idleKey !== key) { idle0 = now; idleKey = key; } } else idle0 = -1;
-  const dur = bt ? (bt.plan?.dur || 6000) / 1000 : 0, tb = calm || !bt ? 0 : bt.i * 97 + kk * dur + (kk < 1 ? 0 : (now - idle0) / 1000), dtc = tb - tbLast, jump = dtc < 0 || dtc > .6, T0 = tb; tbLast = tb; fresh = jump ? 0 : dtc; owed = Math.min(6, owed + dt * 30);
+  const dur = bt ? (bt.plan?.dur || 6000) / 1000 : 0, idle = idleFix ?? (now - idle0) / 1000, tb = calm || !bt ? 0 : bt.i * 97 + kk * dur + (kk < 1 ? 0 : idle), dtc = tb - tbLast, jump = dtc < 0 || dtc > .6, T0 = tb; tbLast = tb; fresh = jump ? 0 : dtc; owed = Math.min(6, owed + dt * 30);
+  const tnow = !bt ? 0 : kk < 1 ? kk * dur : dur + (calm ? 1e3 : idle); TNOW = tnow; // seconds since the step began on the battle clock: the fallen are counted by it
   for (const id in units) if (!bt || units[id].e !== bt.e || !(id in bt.now)) drop(id);
   if (bt) {
     const list = Object.entries(bt.now).map(([id, p], n) => ({n, id, p, side: bt.b.units[id][0], cav: bt.b.units[id][2] === 1, guns: bt.b.units[id][2] === 2 && bt.b.units[id][3], x: X(p[1]), z: Z(p[0])}));
-    const down = bt.plan && window.Moves?.ready ? fallen(bt, bt.plan, bt.i) : null, before = down && bt.i > 0 ? fallen(bt, window.Moves.plan(bt.b, bt.i - 1), bt.i - 1) : null;
+    const down = bt.plan && window.Moves?.ready ? fallen(bt, bt.plan, bt.i) : null;
     // First the guns: what each battery is aimed at, and what its rounds are doing at the other end, so that the men there can be seen to duck.
-    list.forEach(o => { if (!o.guns) return; let gd = 3200, ge = null; for (const e of list) if (e.side !== o.side) { const d = Math.hypot(e.x - o.x, e.z - o.z); if (d < gd) { gd = d; ge = e; } } o.tg = ge; o.td = gd; const st = bt.st?.[o.id], u = units[o.id]; o.hot = !calm && !!ge && gd > 1 && gd < 2600 && !(st && (st.moving || st.limber)); if (o.hot && u) fire(o, ge.n, tb); });
+    list.forEach(o => { if (!o.guns) return; let gd = 3200, ge = null; for (const e of list) if (e.side !== o.side) { const d = Math.hypot(e.x - o.x, e.z - o.z); if (d < gd) { gd = d; ge = e; } } o.tg = ge; o.td = gd; const st = bt.st?.[o.id], u = units[o.id]; o.hot = !calm && !!ge && gd > 1 && gd < 2600 && !(st && (st.moving || st.limber)); if (o.hot && u) fire(o, ge.n, tb, down && down._shots); });
     for (const o of list) {
       const {id, p, x, z} = o, a = p[2] * RAD, len = p[3], u = units[id] ||= newUnit(id, o, bt); let ax = Math.cos(a), az = -Math.sin(a);
       // What the movement engine (move.js) says of this unit: whether it is moving and which way, how far it is folded into column along its spine, how broken it is, skirmishers out, guns limbered.
@@ -568,24 +671,30 @@ function troops(dt, now) {
       const s0 = dist * (mode === 'ground' ? .0075 : .0062) * cam.fov / (mode === 'ground' ? 58 : 45), s = clamp(s0 < 1.6 ? s0 : s0 < 7.44 ? 1.6 + (s0 - 1.6) * .6 : Math.min(s0, 5.1 + (s0 - 7.44) * 1.141), 1, 42), wideBy = Math.pow(2, Math.round(Math.log2(s) - .25)), gap = (o.guns ? 4.4 : o.cav ? 1.5 : .78) * wideBy, k = o.side + (o.guns ? 'g' : o.cav ? 'c' : ''), mesh = TROOPS[k], cap = mesh.instanceMatrix.count, per = o.guns ? clamp(Math.floor(len / gap) + 1, 2, o.guns) : Math.min(Math.floor((len / gap) / 2) * 2 + 1, o.cav ? 220 : 700);
       const pitch = Math.max(len, o.guns ? gap * (per - 1) : 0) / Math.max(1, per - 1); q4.setFromAxisAngle(UPV, u.yaw);
       // What they are doing. On the march: at the quick step with the musket on the shoulder; at the double-quick with it at the trail when the hours given for the move make it faster than about four miles an hour, when coming up within half a mile of the enemy, or when rallying; at the charge with the bayonet levelled in the last few hundred yards. A change of pose eases out of the old one and into the new.
-      let fast = false; if (L && bt.plan.clock && L.S > 50) { const hrs = (L.u1 - L.u0) * (bt.plan.clock[1] - bt.plan.clock[0]); fast = hrs > 0 && L.S / (hrs * 3600) > 1.7; }
+      let fast = false, real = 0; if (L && bt.plan.clock && L.S > 50) { const hrs = (L.u1 - L.u0) * (bt.plan.clock[1] - bt.plan.clock[0]); real = hrs > 0 ? L.S / (hrs * 3600) : 0; fast = real > 1.7; }
       const toward = toFoe * u.sgn > 0, closing = going && toward && foot < (o.cav ? 1000 : 350) && form < .3, quick = going && !o.cav && !o.guns && form < .3 && (fast || toward && foot < 800 || L?.mode === 'rally'), ordered = form < .5 && rt < .5;
-      const want = !ordered ? (going && !calm && rt < .5 ? 1 : 0) : calm ? (foot < 750 && !o.guns ? 2 : 0) : going ? (closing ? 4 : quick ? 10 : 1) : foot < 750 && !o.guns ? 2 : 0;
+      const want = !ordered ? (going && !calm && rt < .5 ? 1 : 0) : calm ? (foot < 750 && !o.guns ? 2 : 0) : going ? (closing ? 4 : o.cav ? (real > 5.5 || L?.mode === 'rally' ? 10 : real > 1.9 || !real && L && L.S > 300 ? 16 : 1) : quick ? 10 : 1) : foot < 750 && !o.guns ? 2 : 0; // cavalry: at the walk, the trot (16) or the gallop (10) by the pace the hours give, and at the charge with sabres out
       // In column each stretch of the spine has its own heading, so the men follow the bends of the road.
       if (sp) { const wq = clamp((form - .25) * 2, 0, 1), hd = st.head ? 1 : -1, f0x = -az, f0z = ax; for (let c = 0; c < 10; c++) { const dx = sp[c + 1][0] - sp[c][0], dz = sp[c + 1][1] - sp[c][1], d = Math.hypot(dx, dz) || 1, tx = dx / d, tz = dz / d; SEG[c * 3] = tx; SEG[c * 3 + 1] = tz; SEG[c * 3 + 2] = -tz * f0x + tx * f0z < 0 ? -1 : 1; SEGY[c] = u.yaw + short(Math.atan2(-tx * hd, -tz * hd) - u.yaw) * wq; SEGQ[c].setFromAxisAngle(UPV, SEGY[c]); } }
       const fleeing = rt > 0 && going && !calm, fy = rt > 0 ? Math.atan2(-st.hx, -st.hz) : 0, deep = rt > 0 ? (30 + len * .2) * (going ? 1 : .5) * clamp(s / 3, 1, 3.5) : 0;
       if (jump || calm) { u.pose = want; u.how = 1; } else { if (want !== u.pose && (u.how -= dt * 3) <= 0) { u.pose = want; u.how = 0; } if (want === u.pose) u.how = Math.min(1, u.how + dt * 2.5); u.how = Math.max(0, u.how); }
-      const rate = o.cav ? (u.pose === 4 ? 1.9 : .95) : u.pose === 4 ? 1.35 : u.pose === 10 ? 1.2 : .95, step = T0 * rate, foeLine = u.pose === 2 && u.how > .9 && !calm, rf = o.cav ? .4 : 1;
+      const rate = o.cav ? (u.pose === 4 || u.pose === 10 ? 1.9 : u.pose === 16 ? 1.6 : .95) : u.pose === 4 ? 1.35 : u.pose === 10 ? 1.2 : .95, cyc = (o.cav ? (u.pose === 4 || u.pose === 10 ? 4.2 : u.pose === 16 ? 1.62 : .97) : u.pose === 4 ? 2.48 : u.pose === 10 ? 1.72 : 1.065) * s;
+      // The step is counted from the ground the unit has covered on this leg, not from the clock: the legs stop when it stops and quicken when it quickens. cyc is how far one full stride of that gait carries a figure of this size.
+      // The battle is played hundreds of times faster than life, so the ground goes by faster than any stride could cover it: the stride is then stretched (never past 1.6 times the gait’s own beat), and only at slow playing speeds or on short moves do the feet match the ground exactly.
+      let step = T0 * rate; u.stride = 0; if (going && L && L.S > 1) { const v = L.S / Math.max(.05, (L.u1 - L.u0) * dur); u.stride = Math.max(cyc, v / (rate * 1.6)); u.cyc = cyc; u.gone = st.s; step = st.s / u.stride; }
+      const foeLine = u.pose === 2 && u.how > .9 && !calm, rf = o.cav ? .4 : 1;
       // Close by, each man is himself: he meets the ground (meet), keeps his own pace and falls a little behind and catches up, and the unit’s fallen leave gaps in the ranks.
-      const fine = !!terr && s < 5.1, hx = going ? st.hx : 0, hz = going ? st.hz : 0, cover = !o.cav && !going || cw > 0 && !o.cav, quota = Math.min(1, (s < 1.5 ? 260 : 100) / per), F = down?.[id], P0 = before?.[id]; nh = 0; for (let h = 0; h < hits && nh < 12; h++) if (HITS[h * 5 + 3] === o.n) MINE[nh++] = h;
-      let gaps = false; if (F && F.length && wideBy === 1 && !o.guns && rt < .2 && form < .3) { GONE.fill(0, 0, per * 2); for (let q = 0; q < F.length; q += 8) if (F[q] <= kk) { GONE[Math.round(F[q + 3] * (per - 1)) + F[q + 4] * per] = 1; gaps = true; } }
+      const fine = !!terr && s < 5.1, hx = going ? st.hx : 0, hz = going ? st.hz : 0, cover = !o.cav && !going || cw > 0 && !o.cav, quota = Math.min(1, (s < 1.5 ? 260 : 100) / per), F = down?.[id]; nh = 0; for (let h = 0; h < hits && nh < 12; h++) if (HITS[h * 5 + 3] === o.n) MINE[nh++] = h;
+      let gaps = false; if (F && F.length && wideBy === 1 && !o.guns && rt < .2 && form < .3) { GONE.fill(0, 0, per * 2); GC.fill(0, 0, per * 2); for (let q = 0; q < F.length; q += REC) if (F[q] <= tnow && F[q + 4] < 2) { const g = Math.round(F[q + 3] * (per - 1)) + F[q + 4] * per; GONE[g] = 1; GC[g] = sm01(2.5, 7, tnow - F[q]); gaps = true; }
+        // the files close up toward the colours: some seconds after a man falls his place is taken and the line is that much shorter at its ends
+        if (gaps) { const mid = (per - 1) >> 1; for (let r = 0; r < 2; r++) { let acc = 0; for (let i = mid; i < per; i++) { CL[i + r * per] = acc; acc += GC[i + r * per]; } acc = 0; for (let i = mid; i >= 0; i--) { CL[i + r * per] = -acc; acc += GC[i + r * per]; } } } }
       // From the air the smoke of a line that is firing hangs in front of it as a bank that rolls and thins; close by, each musket makes its own.
       if (foeLine && s > 1.5 && !o.guns) { const dense = Math.min(1, (s - 1.5) / 1.5), nb = clamp(Math.round(len / (5 * s)), 3, 18), y0 = Y(x, z); for (let b = 0; b < nb; b++) { const h = HT[b * 3 + u.seed], P = 7 + 6 * HT[b * 3 + u.seed + 1], v = T0 / P + h, t = (v - Math.floor(v)) * P, w = ((b + hash(Math.floor(v) * 3.7 + b + u.seed)) / nb - .5) * len, f = s * (2.5 + t * .9), bx = x + ax * w + fx * f, bz = z + az * w + fz * f; dot(bx + t * s * .35, (nb > 6 ? Y(bx, bz) : y0) + s * (1.6 + t * .35), bz, s * (5 + 1.3 * t), .62 * dense * Math.min(1, t * 1.5) * (1 - t / P), 0); if (t < .22) dot(bx, y0 + s * 1.5, bz, s * 2.2, 2, 0); } }
       let sx = 0, sz = 0, sn = 0; // where the men really are: a column or a broken crowd may be far from the unit's own point
       if (o.guns) battery(o, u, {x, z, ax, az, fx, fz, s, per, pitch, k, T0, sp, lim: st ? st.limber : going}); else
       for (let r = 0; r < 2; r++) for (let i = 0; i < per; i++) {
         if (gaps && GONE[i + r * per]) continue;
-        const j = i + r * 977, h1 = HT[j], w = (i - (per - 1) / 2) * pitch + (h1 - .5) * gap * .3, back = r * (o.cav ? 3.4 : 1.25) * s + (HT[j + 5] - .5) * s * .35, tall = s * (.94 + HT[j + 9] * .12), g = HT[j + 3];
+        const j = i + r * 977, h1 = HT[j], w = (i - (per - 1) / 2 - (gaps ? CL[i + r * per] : 0)) * pitch + (h1 - .5) * gap * .3, back = r * (o.cav ? 3.4 : 1.25) * s + (HT[j + 5] - .5) * s * .35, tall = s * (.94 + HT[j + 9] * .12), g = HT[j + 3];
         // his own unevenness on the march: a slow sway of his own, a ripple that runs along the rank, and now and then a man who drops some yards behind and closes up again
         const lag = mv > 0 ? mv * s * (.45 * Math.sin(T0 * (.5 + h1 * .7) + h1 * 40) + .5 * Math.sin(i * .13 * wideBy - T0 * .9 + u.seed) + (HT[j + 19] < .07 ? 5 * Math.max(0, Math.sin(T0 * .23 + g * 6.283)) ** 2 : 0)) : 0;
         let px = x + ax * w - fx * back, pz = z + az * w - fz * back, pose = u.pose, ph = 0, q = q4, how = u.how, lift = 0, yw = u.yaw, own = false, idle = false;
@@ -593,12 +702,13 @@ function troops(dt, now) {
           const mine = clamp(rt * 1.7 - HT[j + 13] * .7, 0, 1), side = (HT[j + 17] - .5) * len * .45, behind = HT[j + 21] * HT[j + 23] * deep * 2 - deep * .3 + (HT[j + 5] - .5) * 6 * s + (fleeing ? 7 * s * Math.sin(T0 * (.25 + h1 * .3) + g * 6.283) : 0);
           const cx = x - st.hz * side - st.hx * behind, cz = z + st.hx * side - st.hz * behind; px += (cx - px) * mine; pz += (cz - pz) * mine; yw = fy;
           if (sp) { const t = HT[j + 17] * 9.99, c = t | 0, e = t - c, A = sp[c], B = sp[c + 1], off = (HT[j + 21] - .5) * (5 + 2 * s); px += (A[0] + (B[0] - A[0]) * e - SEG[c * 3 + 1] * off - px) * form; pz += (A[1] + (B[1] - A[1]) * e + SEG[c * 3] * off - pz) * form; if (form > .3) yw = SEGY[c]; } // on a road the crowd strings out along it
-          if (mine > .15) { yw += (HT[j + 7] - .5) * (fleeing ? .7 : 2.6); own = true; how = 1; if (fleeing) { pose = o.cav ? 4 : g < .45 ? 8 : g < .8 ? 10 : 1; ph = T0 * (o.cav ? 1.9 : 1.3 + h1 * .4) + h1; ph -= Math.floor(ph); } else pose = 0; }
+          if (mine > .15) { yw += (HT[j + 7] - .5) * (fleeing ? .7 : 2.6); own = true; how = 1; if (fleeing) { pose = o.cav ? 10 : g < .4 ? 32 : g < .8 ? 10 : 1; /* of the men who run, two in five have thrown their muskets away */ ph = T0 * (o.cav ? 1.9 : 1.3 + h1 * .4) + h1; ph -= Math.floor(ph); } else pose = 0; }
         } else if (sp) { // along the spine: a line two deep at one end of the change, a column four abreast at the other
           const tl = per > 1 ? i / (per - 1) : .5, tc = ((i >> 1) + .5) / Math.ceil(per / 2), t = (tl + (tc - tl) * form) * 10, c = Math.min(9, t | 0), e = t - c, A = sp[c], B = sp[c + 1], tx = SEG[c * 3], tz = SEG[c * 3 + 1];
           const off = -u.sgn * SEG[c * 3 + 2] * back * (1 - form) + (((i & 1) * 2 + r - 1.5) * (o.cav ? 1.5 : .8) * s + (HT[j + 5] - .5) * s * .3) * form, al = (h1 - .5) * gap * .3 - lag * .6 * (st.head ? 1 : -1);
           px = A[0] + (B[0] - A[0]) * e + tx * al - tz * off; pz = A[1] + (B[1] - A[1]) * e + tz * al + tx * off; q = SEGQ[c];
         } else if (lag) { px -= hx * lag; pz -= hz * lag; }
+        if (fine && form >= .3 && s < 2.5) { clear(px, pz); px = QX; pz = QZ; } // in column in a street: nobody inside a house
         if (u.pose === 4 && !sp && !own && !o.cav) { const lead = u.how * mv * s * (5 * HT[j + 15] * HT[j + 33] + 1.6 * Math.sin(i * .37 * wideBy + u.seed) - r * .8); px += fx * lead; pz += fz * lead; } // a charge is ragged: the boldest some yards ahead, the line bent
         if (fine && form < .3 && (s < 2.5 || cw > 0 || own)) { meet(px, pz, j, r, hx, hz, own && fleeing ? 1 : mv, own ? 0 : cw, cover && !own && u.pose !== 4, fx, fz, ax, az, s); px = QX; pz = QZ; lift = QL;
           if (QP === 15) { pose = o.cav ? pose : 15; how = 1; } else if (QP && (pose === 2 || pose === 0)) { if (pose === 2) pose = QP; else if (foot < 1500) { pose = 3; how = 1; idle = true; } } }
@@ -618,18 +728,18 @@ function troops(dt, now) {
         if (fine) { let bd = 49, bx = 0, bz = 0; if (!going) for (let a = -2; a < 2; a++) for (let b = -2; b < 2; b++) { const tr = terr.trunk.get(Math.floor(px / 4 + a + .5) * 100003 + Math.floor(pz / 4 + b + .5)); if (tr) for (let n = 0; n < tr.length; n += 2) { const d = (tr[n] - px) ** 2 + (tr[n + 1] - pz) ** 2; if (d < bd) { bd = d; bx = tr[n]; bz = tr[n + 1]; } } }
           if (bd < 49) { px = bx - fx * .85 * s; pz = bz - fz * .85 * s; if (u.pose === 2) pose = 3; } else { meet(px, pz, j, 0, hx, hz, mv, cw, true, fx, fz, ax, az, s); px = QX; pz = QZ; if (QP && QP !== 15 && u.pose === 2) pose = 3; } }
         if (pose === 2 || pose === 3) { ph = T0 / RELOAD + HT[j + 4]; ph -= Math.floor(ph); if (foeLine && ph * RELOAD < 3.5) cloud(px + fx * s * 1.5, Y(px, pz) + s * (pose === 3 ? 1.06 : 1.46), pz + fz * s * 1.5, s * .8, ph * RELOAD, 3.5, fx * s * 2.4, fz * s * 2.4, true, true); } else if (pose) { ph = step + HT[j] * .5; ph -= Math.floor(ph); } place1(k, px, Y(px, pz), pz, q4, s, pose, ph, HT[j + 3], u.how); } }
-      // The fallen of this step so far, and of the step before. A wounded man is helped to the rear by another, at a slow walk, for some 150 yards.
-      // From far off, where one figure stands for many, fewer lie there, enlarged like the standing ones and set a little behind the line so that they are seen.
-      if (!o.guns && (F || P0)) { const thin = wideBy > 2 ? wideBy / 2 : 1, off = s > 2.5 ? Math.min(s, 14) * 1.1 : 0; for (let pass = 0; pass < 2; pass++) { const E = pass ? F : P0; if (E) for (let q = 0; q < E.length; q += 8) { if (pass && E[q] > kk || (q >> 3) % thin) continue; const age = pass ? (kk - E[q]) * dur + (kk < 1 || calm ? 0 : (now - idle0) / 1000) : 1e4, px = E[q + 1] + E[q + 6] * off * (.4 + ((q >> 3) % 5) * .3), pz = E[q + 2] + E[q + 7] * off * (.4 + ((q >> 3) % 5) * .3), seed = HT[(q * 3 + o.n * 37) % 2300], tall = s * (.94 + seed * .12);
-        if (E[q + 5] && age > 2.5) { const far = (age - 2.5) * 1.1; if (far > 140 || calm) continue; const rx = E[q + 6], rz = E[q + 7], wx = px + rx * far, wz = pz + rz * far; spin.setFromAxisAngle(UPV, Math.atan2(-rx, -rz)); let f = T0 * .62 + seed; f -= Math.floor(f); place1(o.side, wx, Y(wx, wz), wz, spin, tall, 14, f, seed, 1); place1(o.side, wx - rz * .55 * s, Y(wx - rz * .55 * s, wz + rx * .55 * s), wz + rx * .55 * s, spin, s, 8, f, HT[(q + 7) % 2300], 1); continue; }
-        const way = E[q + 4] ? 1 : -1, a = Math.min(1, age / .55); spin.setFromAxisAngle(UPV, Math.atan2(-E[q + 6], -E[q + 7]) + Math.PI + (seed - .5) * 2.2).multiply(tip.setFromAxisAngle(XV, way * 1.5 * a * a)); place1(o.side, px, Y(px, pz) + tall * .13 * a, pz, spin, tall, 12, seed, seed, a); } } }
       // The color-bearer stands under the flag, with a mounted officer behind. In a charge the colors go out in front.
-      const ahead = u.pose === 4 && !o.cav && !sp ? 4.5 * u.how * mv : 0;
-      if (!o.guns) { const f = step - Math.floor(step), by = (w, b, kind, pose, c) => { const px = x + ax * w * s + fx * b * s, pz = z + az * w * s + fz * b * s; place1(kind, px, Y(px, pz), pz, q4, s, pose, f, c, pose === 9 ? 1 : u.how); }; const go = u.pose === 1 || u.pose === 4 || u.pose === 10; if (o.cav) by(0, 1, k, go ? 5 : 0, .3); else { for (let i = 0; i < u.flags; i++) by(i * 3.1, .72 + ahead, k, go ? 8 : 9, .3); by(-2.2, -4.6, o.side + 'c', 5, .62); } }
-      const ts = clamp(s0, s, 42) * (o.cav ? 4.6 : 3.8), y = Y(x, z); // the colors keep their old size, so that a unit is found at a glance u.flag.children.forEach((f, i) => { const px = x + (ax * i * 3.1 + fx * (1 + ahead)) * s, pz = z + (az * i * 3.1 + fz * (1 + ahead)) * s; f.position.set(px, i ? Y(px, pz) : y, pz); f.scale.set(ts * .75, ts * (i ? .97 : 1), ts * .75); f.rotation.y = -yawView + .35; const c = f.children[1]; c.material = c.userData[+(s > 3.5)]; });
+      const ahead = u.pose === 4 && !o.cav && !sp ? 4.5 * u.how * mv : 0, bd = down?._bearer[id], ba = bd == null ? -1 : tnow - bd, dip = ba > 0 && ba < 3.6 && !calm ? sm01(0, .7, ba) * (1 - sm01(2, 3.4, ba)) : 0;
+      if (!o.guns) { const f = step - Math.floor(step), by = (w, b, kind, pose, c, ph = f) => { let px = x + ax * w * s + fx * b * s, pz = z + az * w * s + fz * b * s; if (fine && s < 2.5) { clear(px, pz); px = QX; pz = QZ; } place1(kind, px, Y(px, pz), pz, q4, s, pose, ph, c, pose === 9 ? 1 : u.how); }; const go = u.pose === 1 || u.pose === 4 || u.pose === 10 || u.pose === 16;
+        // a shell bursting close by: the officer’s horse goes up on its hind legs
+        let shy = -1; if (!o.cav && nh && s < 5) { const ox = x - ax * 2.2 * s - fx * 4.6 * s, oz = z - az * 2.2 * s - fz * 4.6 * s; for (let h = 0; h < nh; h++) { const b = MINE[h] * 5, t = HITS[b + 2]; if (HITS[b + 4] >= 2 && t > 0 && t < 1.8 && Math.hypot(ox - HITS[b], oz - HITS[b + 1]) < 22 * s) shy = t / 1.8; } } if (o.cav) by(0, 1, k, go ? 5 : 0, .3); else { for (let i = 0; i < u.flags; i++) by(i * 3.1, .72 + ahead, k, go ? 8 : 9, .3); shy >= 0 ? by(-2.2, -4.6, o.side + 'c', 9, .62, shy) : by(-2.2, -4.6, o.side + 'c', 5, .62); }
+        // dust under hooves and under a column on a dry day, and water thrown up where a line wades a stream
+        if (going && !calm && s < 12) { const dry = light.rain < .05 && (o.cav || form > .5 || u.pose === 4), wet = st.wade > 0; if (dry || wet) for (let b = 0; b < 6; b++) { let t = T0 * (wet ? 1.4 : .45) + HT[b * 5 + u.seed]; t -= Math.floor(t); const w = (HT[b * 7 + u.seed + 3] - .5) * (sp ? 6 * s : len), c = sp ? sp[(b * 2) % 11] : null, px = (c ? c[0] : x) + ax * w - hx * (wet ? 0 : 3 + t * 12) * s, pz = (c ? c[1] : z) + az * w - hz * (wet ? 0 : 3 + t * 12) * s; wet ? dot(px, Y(px, pz) + s * (.2 + t * .9), pz, s * (.8 + 1.4 * t), .5 * st.wade * (1 - t), 0) : dot(px, Y(px, pz) + s * (.5 + t * 1.6), pz, s * (3 + 6 * t), (o.cav ? .26 : .16) * Math.min(1, t * 6) * (1 - t), 4); } } }
+      const ts = clamp(s0, s, 42) * (o.cav ? 4.6 : 3.8), y = Y(x, z); /* the colors keep their old size, so that a unit is found at a glance */ u.flag.children.forEach((f, i) => { const px = x + (ax * i * 3.1 + fx * (1 + ahead)) * s, pz = z + (az * i * 3.1 + fz * (1 + ahead)) * s; f.position.set(px, i ? Y(px, pz) : y, pz); f.scale.set(ts * .75, ts * (i ? .97 : 1), ts * .75); f.rotation.y = -yawView + .35; f.rotation.z = i ? 0 : -1.25 * dip; const c = f.children[1]; c.material = c.userData[+(s > 3.5)]; });
       Object.assign(u, {x, z, y, top: y + ts * 1.25, s, fx, fz, ax, az, len, side: o.side, cav: o.cav, guns: o.guns, per, pitch, dist, cx: sn ? sx / sn : x, cz: sn ? sz / sn : z, heat: (fleeing ? 5 : 0) + (closing ? 6 : 0) + (going && toward && foot < 800 ? 3 : 0) + (foeLine || o.hot ? 2 : 0) + (going ? 1 : 0) + (foot < 400 ? 1.5 : 0) - (o.guns ? 1 : 0), fire: foeLine || !!o.hot, tg: o.tg || null});
     }
   }
+  if (bt) bodies(bt, tnow, T0);
   // September 1864: the prisoners in the courthouse yard, and their guards.
   if (era && ctx.then() && penned(bt)) { const g = 1 + (ve - 1) * .5, [ox, oz] = era.held.guards[0]; if (Math.hypot(ox - cam.position.x, oz - cam.position.z, cam.position.y - Y(ox, oz)) < 1600) for (const [k, l] of [['p', era.held.prisoners], ['u', era.held.guards]]) l.forEach(([x, z, a], i) => place1(k, x, Y(x, z) + (k === 'u' ? .12 : 0), z, q4.setFromAxisAngle(UPV, a), g * (.94 + HT[i + 9] * .12), 0, 0, HT[i + 3], 0)); }
   for (const [set, pre] of [[TROOPS, ''], [CLOSE, 'near ']]) for (const k in set) { const m = set[k]; m.count = n[pre + k] || 0; if (m.count) { m.instanceMatrix.needsUpdate = true; if (m.act) m.act.needsUpdate = true; } }
@@ -638,7 +748,7 @@ function troops(dt, now) {
 function battery(o, u, {x, z, ax, az, fx, fz, s, per, pitch, k, T0, sp, lim}) {
   const near = s < 2.6, right = [Math.cos(u.yaw), -Math.sin(u.yaw)], face = [-Math.sin(u.yaw), -Math.cos(u.yaw)], man = o.side, horse = o.side + 'c', gait = T0 * .95 % 1;
   for (let i = 0; i < per; i++) {
-    const w = (i - (per - 1) / 2) * pitch + (HT[i] - .5) * .4 * s, since = o.hot && !lim ? beat(u, i, T0) : 99, kick = since < .9 ? Math.sin(Math.PI * (since / .9) ** .4) * .7 : 0;
+    const w = (i - (per - 1) / 2) * pitch + (HT[i] - .5) * .4 * s, since = o.hot && !lim ? beat(u, i, T0) : 99, kick = since < .22 ? 1.3 * (1 - (1 - since / .22) ** 2) : since < 1.4 ? 1.3 : since < 3.4 ? 1.3 * (1 - sm01(1.4, 3.4, since)) : 0; // the piece runs back about four feet on its wheels; the crew run it up again by hand
     let gx = x + ax * w, gz = z + az * w, yw = u.yaw;
     // One gun at a time goes off: a flash, a kick and a cloud rolling out of the muzzle.
     if (since < .3 && s > 3) dot(gx + fx * s * 2.2, Y(gx, gz) + s * 1.3, gz + fz * s * 2.2, s * 4.5, 2, 0); // the flash of a gun, seen from far off
@@ -651,13 +761,15 @@ function battery(o, u, {x, z, ax, az, fx, fz, s, per, pitch, k, T0, sp, lim}) {
       for (let c = 0; c < 4; c++) at(c % 2 ? 1.7 : -1.7, 1 + c * 1.3, man, 0, 8, (gait + HT[c + i] * .1) % 1, HT[i * 5 + c + 40], 1); continue;
     }
     at(0, kick, k, 0, 0, 0, 0, 1);
-    // For about ten seconds after a shot the men swab, load and ram; then they stand clear of the wheels for the next one.
-    const work = !calm && since > .9 && since < 11, ram = work && (since < 5.5 || since > 7);
+    // The drill between two shots, in the order the manual gave it: the piece is run up (the men at the wheels, the gunner at the trail), sponged, the round brought from the limber and put in, rammed home, the gunner sights and primes, all stand clear and the lanyard is pulled.
+    const work = !calm && since < 99;
     CREW.forEach(([a, b, d], c) => { if (!near && c > 3) return; const seed = HT[i * 6 + c + 60]; let pose = 5, ph = 0, side = a, back = b, deg = d, how = 1;
-      if (c === 0) { if (ram) { pose = 6; ph = since * .55 % 1; } else { side = 1.35; back = -1.1; deg = 0; } }
-      else if (c === 1) { if (work && since > 5.5 && since < 7) pose = 9; else { side = -1.35; back = -1; deg = 0; } }
-      else if (c === 4) { if (work && since > 8 || since === 99) pose = 7; else { side = .9; back = 3; } }
-      else if (c === 5) { if (work && since < 8) { const t = since / 7.1, q = Math.min(1, t); pose = 8; ph = T0 * .95 % 1; back = 7.5 - q * 6; side = -1.7; } else pose = 9; }
+      if (!work) { if (c === 0) { side = 1.35; back = -1.1; deg = 0; } else if (c === 1) { side = -1.35; back = -1; deg = 0; } else if (c === 4) { if (since === 99) pose = 7; else { side = .9; back = 3; } } else if (c === 5) pose = 9; }
+      else if (c === 0) { const spg = since > 3.6 && since < 5.6, rm = since > 7.3 && since < 9, in_ = sm01(3.1, 3.6, since) * (1 - sm01(9, 9.6, since)); if (spg || rm) { pose = 6; ph = (since - (spg ? 3.6 : 7.3)) * .55 % 1; } side = mix(1.35, a, in_); back = mix(-1.1, b, in_); deg = d * in_; }
+      else if (c === 1) { const in_ = sm01(5.2, 5.7, since) * (1 - sm01(7.1, 7.6, since)); side = mix(-1.35, a, in_); back = mix(-1, b, in_); deg = d * in_; if (since > 5.6 && since < 7.2) pose = 9; }
+      else if (c === 2 || c === 3) { const push = sm01(.3, 1.2, since) * (1 - sm01(3.4, 4.2, since)); side = mix(a, c === 2 ? 1.12 : -1.12, push); back = mix(b, kick + .3, push); deg = d * (1 - push); if (since > 1.2 && since < 3.5) pose = 7; if (c === 3 && since > 9.6) { const l = sm01(9.6, 10.3, since); side = mix(a, -1.9, l); back = mix(b, .9, l); deg = mix(d, -70, l); } }
+      else if (c === 4) { const tr = sm01(.4, 1.3, since) * (1 - sm01(3.4, 4, since)), aim = sm01(8.8, 9.3, since) * (1 - sm01(10.4, 10.9, since)), in_ = Math.max(tr, aim); side = mix(.9, tr > aim ? 0 : .25, in_); back = mix(3, tr > aim ? kick + 2.95 : 2.7, in_); if (in_ > .8) pose = 7; }
+      else { side = -1.7; if (since < 1) { back = 9; pose = 9; } else if (since < 6) { back = 9 - 7.4 * (since - 1) / 5; pose = 8; ph = (9 - back) / 1 % 1; } else if (since < 7.2) { back = 1.6; side = -1.5; pose = 9; } else if (since < 11) { back = 1.6 + 7.4 * (since - 7.2) / 3.8; deg = 180; pose = 8; ph = back / 1 % 1; } else { back = 9; pose = 9; } }
       at(side, back, man, deg, pose, ph, seed, how); });
     if (near) { at(0, 19.2, 'limber', 0); for (let p = 0; p < 3; p++) for (const e of [-1, 1]) at(e * .55, 17 - p * 2.9, horse, 0, e < 0 ? 5 : 6, 0, HT[i * 6 + p * 2 + e + 3], 0); }
   }
@@ -720,12 +832,14 @@ function labels(force, now) {
   list.sort((a, b) => a.pri - b.pri);
   for (const l of list) {
     let q = l.show && screen(l.x, l.y, l.z); if (q && (q.x < -60 || q.x > W + 60 || q.y < 0 || q.y > Hh)) q = null;
-    if (!q) { l.el.hidden = true; continue; }
+    // A name whose place is behind a hill is not shown at all (it would seem to name the hillside in front); a unit's name stays, faded.
+    const hid = q && !l.sky && l.el !== town.el && hidden(l.x, l.y - 3, l.z), unit = l.el.classList.contains('unit3') || l.el === you.el;
+    if (!q || (hid && !unit)) { l.el.hidden = true; continue; }
     const w = l.el._w ||= l.el.textContent.length * 7.8 + (l.dot ? 26 : 8), h = 20; let y = q.y - (l.dot ? 0 : 12), clash = false;
     for (let k = 0; k < 4; k++) { clash = used.some(r => Math.abs(r.x - q.x) < (r.w + w) / 2 && Math.abs(r.y - y) < h); if (!clash || !l.must) break; y -= h; }
     if (clash && !l.must) { l.el.hidden = true; continue; }
     used.push({x: q.x, y, w}); l.el.hidden = false; l.el.style.transform = `translate(${q.x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
-    l.el.classList.toggle('behind', !!(l.check && hidden(l.x, l.y - 3, l.z)));
+    l.el.classList.toggle('behind', !!hid);
   }
   for (const id in units) units[id].el.classList.toggle('open', bt?.tip === id);
   const a = ((yawView / RAD) % 360 + 360) % 360; needle.style.transform = `rotate(${-a}deg)`; if (gnd) say.textContent = `Looking ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(a / 45) % 8]}`;
@@ -907,7 +1021,7 @@ const tip3 = document.createElement('div'); tip3.id = 'tip3'; tip3.hidden = true
 box.append(pad, say, credit, tip3); const needle = pad.querySelector('#needle');
 // How the 3D view is drawn. "Classic" is the first, plain drawing, all of it in this file. High, Medium and Low are the richer one (look.js, look-models.js, post.js), fetched the first time it is wanted.
 // Left on automatic, the machine is tried for a moment when the 3D view first opens and the best level it keeps up with is chosen; a machine that draws without a graphics card gets Classic at once.
-const look3 = document.createElement('div'); look3.id = 'look3'; look3.style.cssText = 'position:absolute;right:12px;top:58px;display:flex;gap:6px;align-items:center';
+const look3 = document.createElement('div'); look3.id = 'look3'; look3.style.cssText = 'position:absolute;right:12px;top:calc(var(--chipsb, 56px) + 4px);display:flex;gap:6px;align-items:center';
 look3.innerHTML = '<select data-c="gfx" aria-label="Graphics" title="How richly the 3D view is drawn. High needs a fair graphics card; Classic is the plain drawing and runs anywhere." style="height:34px;border:0;border-radius:6px;padding:0 8px;background:#14191cd0;color:#fff;font:600 13px \'Public Sans\',sans-serif;box-shadow:0 2px 8px #0003"><option value="auto">Graphics: automatic</option><option value="high">Graphics: High</option><option value="medium">Graphics: Medium</option><option value="low">Graphics: Low</option><option value="classic">Graphics: Classic</option></select>'; box.append(look3);
 const gfxSel = look3.firstChild, GFX = {high: 'High', medium: 'Medium', low: 'Low', classic: 'Classic'}, gfx = {want: 'auto', why: ''};
 const kept = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} return null; };
@@ -926,7 +1040,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=ec1b294da7'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=b313b04c43'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
@@ -976,5 +1090,5 @@ return {ready, open, close, visit, pose, frame, stand, step, old, focus, follow:
     // With a battery, stand a few steps behind one gun and look along the row; with a line of men, stand well back.
     if (u?.guns) { const n = clamp(Math.floor(u.len / 4.4) + 1, 2, u.guns), w = (n % 2 ? 0 : u.len / (n - 1) / 2) + 5, c = -.6; return [geo(u.x + u.ax * w - u.fx * 8, u.z + u.az * w - u.fz * 8), Math.atan2(u.fx + u.ax * c, -(u.fz + u.az * c)) / RAD]; }
     return u && [geo(u.x - u.fx * 45, u.z - u.fz * 45), Math.atan2(u.fx, -u.fz) / RAD]; },
-  _: {cam, units, get look() { return look; }, get light() { return light; }, get era() { return era; }, get terr() { return terr; }, crowd: {TROOPS, CLOSE, PP, PA, get dots() { return pn; }, get bursts() { return shells; }}, set: o => { if ('yaw' in o) yawView = o.yaw * RAD; if ('pitch' in o) pitch = o.pitch * RAD; if ('dist' in o) dist = o.dist; if ('fov' in o) cam.fov = o.fov; glide = null; dirty = true; }, H, X, Z, gl}};
+  _: {cam, units, get look() { return look; }, get light() { return light; }, get era() { return era; }, get terr() { return terr; }, crowd: {TROOPS, CLOSE, PP, PA, get dots() { return pn; }, get bursts() { return shells; }}, fallen: j => { const bt = ctx.bt(); return fallen(bt, j === bt.i ? bt.plan : window.Moves.plan(bt.b, j), j); }, REC, get tnow() { return TNOW; }, set idle(v) { idleFix = v; dirty = true; }, set seen(a) { seenBy = a; }, get laid() { return laid; }, get hits() { return Array.from(HITS.subarray(0, hits * 5)); }, set: o => { if ('yaw' in o) yawView = o.yaw * RAD; if ('pitch' in o) pitch = o.pitch * RAD; if ('dist' in o) dist = o.dist; if ('fov' in o) cam.fov = o.fov; glide = null; dirty = true; }, H, X, Z, gl}};
 }
