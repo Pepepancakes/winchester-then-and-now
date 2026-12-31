@@ -9,3 +9,7 @@ for (const k of ['pritchard', 'pritchard15', 'taylor64']) { delete PICS[k]; dele
     if (outside || e.target.closest('[data-shut]')) d.close();
   });
 }
+{
+  const chips = document.getElementById('chips'), set = () => document.documentElement.style.setProperty('--under-chips', chips.offsetTop + chips.offsetHeight + 8 + 'px');
+  new ResizeObserver(set).observe(chips); addEventListener('resize', set);
+}

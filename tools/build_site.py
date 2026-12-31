@@ -74,6 +74,16 @@ with (out / 'public.js').open('a', encoding='utf-8') as f:
 }
 ''')
 
+# The Graphics menu of the 3D view and the old maps' fade bar sit at a fixed height, where the second row of map buttons covers them on most
+# laptop screens. Keep them just under the buttons, however many rows they take.
+html = swap(html, '</style>', '#look3,#fade{top:var(--under-chips,64px)!important}body:has(#fade:not([hidden])) #look3{top:calc(var(--under-chips,64px) + 56px)!important}\n</style>')
+with (out / 'public.js').open('a', encoding='utf-8') as f:
+    f.write('''{
+  const chips = document.getElementById('chips'), set = () => document.documentElement.style.setProperty('--under-chips', chips.offsetTop + chips.offsetHeight + 8 + 'px');
+  new ResizeObserver(set).observe(chips); addEventListener('resize', set);
+}
+''')
+
 # The "How to use" guide. It runs last, when the page it explains is in place.
 shutil.copyfile(Path(__file__).resolve().parent.parent / 'site' / 'guide.js', out / 'guide.js')
 html = swap(html, '<script src="app.js"></script>', '<script src="app.js"></script><script src="guide.js"></script>')
