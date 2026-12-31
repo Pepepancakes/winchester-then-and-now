@@ -8,6 +8,7 @@ It is a plain web page with no server and no accounts. It is made for a laptop o
 
 - `docs/` is the website, exactly as visitors load it. GitHub Pages serves this folder.
 - `tools/build_site.py` makes `docs/` from a working copy of the map. It leaves out pictures whose rights are not clear.
+- `site/guide.js` is the "How to use" guide shown on a first visit. `node tools/check_guide.js` checks that each of its steps still finds its control. Run it after every rebuild.
 - `build/` holds the research notes and the scripts that made the map's data. They are kept for the record: many paths in them point at the machine they first ran on.
 
 ## Run it on your own computer
