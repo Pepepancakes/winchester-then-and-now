@@ -1,0 +1,951 @@
+// The 3D view. It draws the same battle the flat map is playing, over the real shape of the ground.
+// Units: metres. x runs east, z runs south, y is height. Loaded only when someone opens the view.
+function Land(ctx) {
+const {COL, PLACES, PICS} = ctx, calm = ctx.calm, T = THREE;
+const LAT = 39.18, LNG = -78.16, MX = 111320 * Math.cos(LAT * Math.PI / 180), MZ = 111132, RAD = Math.PI / 180;
+const X = lng => (lng - LNG) * MX, Z = lat => (LAT - lat) * MZ, geo = (x, z) => [LAT - z / MZ, LNG + x / MX];
+const NEAR = {n: 39.295, s: 39.065, w: -78.30, e: -78.02}, FAR = {n: 39.60, s: 38.75, w: -78.80, e: -77.60};
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mix = (a, b, k) => a + (b - a) * k;
+const stage = document.getElementById('stage');
+const box = document.createElement('div'); box.id = 'land';
+const over = document.createElement('div'); over.id = 'marks3';
+const gl = new T.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
+let ratio = Math.min(devicePixelRatio || 1, 2); gl.setPixelRatio(ratio);
+box.append(gl.domElement, over); stage.append(box);
+const canvas = gl.domElement; canvas.tabIndex = 0; canvas.setAttribute('aria-label', '3D view of the ground around Winchester. Arrow keys move, plus and minus zoom, Q and E turn.');
+const scene = new T.Scene(), cam = new T.PerspectiveCamera(45, 1, 2, 90000);
+scene.fog = new T.FogExp2(0xc4d2dc, 3.4e-5);
+let look = null, lookObj = null, lookWait = null; // the new look (trial): look.js, loaded only when it is switched on. While look is null everything below draws as before.
+
+// ---- the ground ----
+function readGrid(img, b) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, h = new Float32Array(n), o = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { h[i] = (d[i * 4] * 256 + d[i * 4 + 1]) / 10 - 100; o[i] = d[i * 4 + 2]; }
+  const x0 = X(b.w), x1 = X(b.e), z0 = Z(b.n), z1 = Z(b.s);
+  return {w: c.width, h: c.height, v: h, o, x0, x1, z0, z1, dx: (x1 - x0) / c.width, dz: (z1 - z0) / c.height};
+}
+const at = (g, i, j) => g.v[clamp(j, 0, g.h - 1) * g.w + clamp(i, 0, g.w - 1)];
+function sample(g, x, z) {
+  const u = (x - g.x0) / g.dx - .5, v = (z - g.z0) / g.dz - .5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  return (at(g, i, j) * (1 - a) + at(g, i + 1, j) * a) * (1 - b) + (at(g, i, j + 1) * (1 - a) + at(g, i + 1, j + 1) * a) * b;
+}
+let near, far, today, past = null, era = null;
+const inside = (g, x, z) => x > g.x0 && x < g.x1 && z > g.z0 && z < g.z1;
+const H = (x, z) => sample(inside(near, x, z) ? near : far, x, z);
+// Heights are stretched from the air and true to scale from the ground. The earth’s curve only matters for the mountains.
+let ve = 1.8;
+const Y = (x, z) => H(x, z) * ve - ((x - cam.position.x) ** 2 + (z - cam.position.z) ** 2) * 6.8e-8;
+
+const slopes = (g, bump) => {
+  const d = new Uint16Array(g.w * g.h * 4), hf = T.DataUtils.toHalfFloat;
+  for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
+    const k = (j * g.w + i) * 4;
+    d[k] = hf((at(g, i + 1, j) - at(g, i - 1, j)) / (2 * g.dx)); d[k + 1] = hf((at(g, i, j + 1) - at(g, i, j - 1)) / (2 * g.dz)); d[k + 2] = hf(bump ? g.o[j * g.w + i] / 128 - 1 : 0); d[k + 3] = 15360;
+  }
+  const t = new T.DataTexture(d, g.w, g.h, T.RGBAFormat, T.HalfFloatType); t.minFilter = t.magFilter = T.LinearFilter; t.needsUpdate = true; return t;
+};
+// Ground fog, shared by every shader: [density per metre at the base, base height, 1 / depth of the layer, spare]. The built-in materials get it through three's fog chunks.
+const MIST = new Float32Array(4); MIST[2] = .02;
+T.ShaderChunk.mist_pars = `uniform vec4 mist;
+float mistT(vec3 p){if(mist.x<=0.)return 0.;vec3 d=p-cameraPosition;float e0=exp(min(2.5,-mist.z*(cameraPosition.y-mist.y))),e1=exp(min(2.5,-mist.z*(p.y-mist.y))),t=mist.z*d.y;return mist.x*length(d)*(abs(t)>.02?(e0-e1)/t:e0);}`;
+T.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\nvarying float vFogDepth;varying vec3 vMistW;\n#endif';
+T.ShaderChunk.fog_vertex = '#ifdef USE_FOG\nvFogDepth=-mvPosition.z;vMistW=mvPosition.xyz*mat3(viewMatrix)+cameraPosition;\n#endif';
+T.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\nuniform vec3 fogColor;uniform float fogDensity;varying float vFogDepth;varying vec3 vMistW;\n#include <mist_pars>\n#endif';
+T.ShaderChunk.fog_fragment = '#ifdef USE_FOG\ngl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth-mistT(vMistW)));\n#endif';
+for (const k of ['basic', 'lambert', 'phong', 'standard', 'points', 'sprite']) T.ShaderLib[k].uniforms.mist = {value: MIST}; // a typed array is handed on as it is, so every material reads the same four numbers
+const U = {ve: {value: ve}, mist: {value: MIST}, sun: {value: new T.Vector3(0, 1, 0)}, sunC: {value: new T.Color()}, amb: {value: new T.Color()}, fogC: {value: scene.fog.color}, fogD: {value: scene.fog.density},
+  grass: {value: new T.Color()}, dry: {value: new T.Color()}, roads: {value: null}, spot: {value: null}, spotBox: {value: new T.Vector4(0, 0, 1, 1)}, old: {value: null}, oldBox: {value: new T.Vector4(0, 0, 1, 1)}, oldN: {value: null}, oldNBox: {value: new T.Vector4(0, 0, 1, 1)}, crisp: {value: 0}, fade: {value: 0}, relief: {value: 1.7}, nearBox: {value: new T.Vector4()}};
+const VERT = `uniform float ve;varying vec3 w;varying float far;void main(){vec3 p=position;p.y*=ve;vec2 d=p.xz-cameraPosition.xz;p.y-=dot(d,d)*6.8e-8;w=p;vec4 m=viewMatrix*vec4(p,1.);far=-m.z;gl_Position=projectionMatrix*m;}`;
+const FRAG = `uniform float ve,fogD,fade,relief,crisp;uniform vec3 sun,sunC,amb,fogC,grass,dry;uniform sampler2D slope,roads,spot,old,oldN;uniform vec4 slopeBox,nearBox,spotBox,oldBox,oldNBox;varying vec3 w;varying float far;
+#include <mist_pars>
+float h2(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+vec2 uvIn(vec4 b){return (w.xz-b.xy)/b.zw;}
+bool ok(vec2 u){return u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.;}
+void main(){
+ vec4 s=texture2D(slope,uvIn(slopeBox));vec3 n=normalize(vec3(-s.r*ve,1.,-s.g*ve));
+ float big=n2(w.xz/900.)*.6+n2(w.xz/230.)*.4,fine=n2(w.xz/26.);
+ vec3 c=mix(grass,dry,smoothstep(.25,.8,big*.8+fine*.2+s.b*.35));
+ float close=smoothstep(700.,30.,far);c*=1.+close*((n2(w.xz*1.3)-.5)*.35+(n2(w.xz*7.)-.5)*.35*smoothstep(90.,8.,far))+(fine-.5)*.12+(n2(w.xz/9.)-.5)*.16*smoothstep(3500.,300.,far);
+ c*=1.+s.b*.5;
+ float isOld=0.;vec3 paper=vec3(0.);
+ vec2 u=uvIn(oldBox);if(fade>0.&&ok(u)){vec4 o=texture2D(old,u);isOld=o.a*fade;paper=o.rgb;vec2 v=uvIn(oldNBox);if(crisp>0.&&ok(v)){vec4 e=texture2D(oldN,v);vec2 g=smoothstep(vec2(0.),vec2(.04),min(v,1.-v));if(e.a>.01)paper=mix(paper,e.rgb/e.a,g.x*g.y*e.a);}}
+ vec2 q=uvIn(spotBox),r=uvIn(nearBox);
+ vec4 m=vec4(0.);if(ok(r))m=texture2D(roads,r);
+ if(ok(q)){vec4 e=texture2D(spot,q);vec2 g=smoothstep(vec2(0.),vec2(.12),min(q,1.-q));m=mix(m,e,g.x*g.y);}
+ if(m.a>.003)c=mix(c,m.rgb/m.a,m.a);
+ if(isOld>0.)c=mix(c,paper*.92,isOld);
+ float lit=max(0.,dot(n,sun)),flat_=max(0.,sun.y);c*=amb*(.75+.25*n.y)+sunC*max(0.,flat_+(lit-flat_)*relief);
+ float f=1.-exp(-far*far*fogD*fogD-mistT(w)*(.65+.7*n2(w.xz/520.)));
+ gl_FragColor=vec4(mix(c,fogC,f),1.);
+ #include <colorspace_fragment>
+}`;
+const ground = (g, extra) => new T.ShaderMaterial({uniforms: {...U, slope: {value: g.slope = slopes(g, extra)}, slopeBox: {value: new T.Vector4(g.x0, g.z0, g.x1 - g.x0, g.z1 - g.z0)}}, vertexShader: VERT, fragmentShader: FRAG});
+
+// Near ground: 240 tiles, each drawn as finely as its distance needs, with a skirt to hide the seams.
+const CELL = 80, STEPS = [1, 2, 4, 8, 16], tiles = [], index = {};
+function gridIndex(n) {
+  if (index[n]) return index[n];
+  const a = [], m = n + 3;
+  for (let j = 0; j < n + 2; j++) for (let i = 0; i < n + 2; i++) { const k = j * m + i; a.push(k, k + m, k + 1, k + 1, k + m, k + m + 1); }
+  return index[n] = new T.BufferAttribute(new Uint32Array(a), 1);
+}
+function tileGeo(ti, tj, st) {
+  const n = CELL / st, m = n + 3, p = new Float32Array(m * m * 3);
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+    const a = clamp(i - 1, 0, n), b = clamp(j - 1, 0, n), gi = Math.min(near.w - 1, ti * CELL + a * st), gj = Math.min(near.h - 1, tj * CELL + b * st), k = (j * m + i) * 3, skirt = a !== i - 1 || b !== j - 1;
+    p[k] = near.x0 + (gi + .5) * near.dx; p[k + 1] = at(near, gi, gj) - (skirt ? 25 : 0); p[k + 2] = near.z0 + (gj + .5) * near.dz;
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(gridIndex(n));
+  g.boundingSphere = new T.Sphere(new T.Vector3(p[0] + CELL * near.dx / 2, 250, p[2] + CELL * near.dz / 2), CELL * near.dx * .75 + 250); return g;
+}
+function lod() {
+  const c = cam.position;
+  for (const t of tiles) {
+    const d = Math.hypot(Math.max(0, Math.abs(c.x - t.x) - t.r), Math.max(0, Math.abs(c.z - t.z) - t.r), Math.max(0, c.y - 400)), want = d < 1100 ? 0 : d < 3200 ? 1 : d < 7000 ? 2 : d < 14000 ? 3 : 4;
+    if (want !== t.l) { t.l = want; const g = near === past ? t.p : t.g; t.mesh.geometry = g[want] ||= tileGeo(t.i, t.j, STEPS[want]); }
+  }
+}
+let nearMat;
+function buildGround() {
+  U.nearBox.value.set(near.x0, near.z0, near.x1 - near.x0, near.z1 - near.z0);
+  const mat = nearMat = ground(near, true);
+  for (let j = 0; j < near.h / CELL; j++) for (let i = 0; i < near.w / CELL; i++) {
+    const t = {i, j, x: near.x0 + (i + .5) * CELL * near.dx, z: near.z0 + (j + .5) * CELL * near.dz, r: CELL * near.dx / 2, g: [], p: [], l: 3}; t.g[3] = tileGeo(i, j, 8);
+    t.mesh = new T.Mesh(t.g[3], mat); tiles.push(t); scene.add(t.mesh);
+  }
+  const p = new Float32Array(far.w * far.h * 3), a = [];
+  for (let j = 0; j < far.h; j++) for (let i = 0; i < far.w; i++) {
+    const k = (j * far.w + i) * 3, x = far.x0 + (i + .5) * far.dx, z = far.z0 + (j + .5) * far.dz, m = 250;
+    p[k] = x; p[k + 2] = z; p[k + 1] = at(far, i, j) - (x > near.x0 - m && x < near.x1 + m && z > near.z0 - m && z < near.z1 + m ? 6 : 0);
+    if (i < far.w - 1 && j < far.h - 1 && !(x > near.x0 + m && x + far.dx < near.x1 - m && z > near.z0 + m && z + far.dz < near.z1 - m)) { const v = j * far.w + i; a.push(v, v + far.w, v + 1, v + 1, v + far.w, v + far.w + 1); }
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(a);
+  const m = new T.Mesh(g, ground(far, false)); m.frustumCulled = false; scene.add(m);
+}
+
+// ---- roads, creeks and the old maps, painted onto the ground ----
+const WIDE = {W: 0, w: 5, r: 7, x: 4, s: 9, p: 10, t: 12, m: 14}, PAINT = {W: '#4f7f8e', w: '#4f7f8e', x: '#4a4a46', old: '#8a6a45'};
+let rows = [];
+function paint(c, b, boost) {
+  const g = c.getContext('2d', c === tight.c ? {willReadFrequently: true} : undefined), sx = c.width / b.w, sz = c.height / b.h; g.clearRect(0, 0, c.width, c.height); g.lineCap = g.lineJoin = 'round';
+  const then = ctx.then(), survey = then && era, line = l => { g.beginPath(); l.forEach((q, i) => g[i ? 'lineTo' : 'moveTo']((X(q[1]) - b.x) * sx, (Z(q[0]) - b.z) * sz)); };
+  const pikes = () => { for (const r of rows) if (r.old) for (const l of r.l) { line(l); g.strokeStyle = '#b09a76'; g.lineWidth = Math.max(9 * boost * sx, .8); g.stroke(); } };
+  if (survey) era.paint(g, b, sx, sz, pikes, boost);
+  for (const k of survey ? ['w'] : then ? ['W', 'w', 'old'] : ['W', 'w', 'r', 'x', 's', 'p', 't', 'm']) for (const r of rows) {
+    if (k === 'old' ? !r.old : r.k !== k) continue;
+    for (const l of r.l) {
+      line(l);
+      if (k === 'W') { g.fillStyle = PAINT.W; g.fill(); continue; }
+      const w = (k === 'old' ? 9 : WIDE[k]) * boost;
+      g.strokeStyle = PAINT[k] || '#c9c5b8'; g.lineWidth = Math.max(w * sx, .8); g.stroke();
+    }
+  }
+}
+const sheet = n => { const c = document.createElement('canvas'); c.width = c.height = n; const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.flipY = false; t.premultiplyAlpha = true; t.anisotropy = 8; return {c, t}; };
+const wide = sheet(Math.min(4096, gl.capabilities.maxTextureSize)), tight = sheet(2048); U.roads.value = wide.t; U.spot.value = tight.t;
+let spotAt = null;
+function paintWide() { paint(wide.c, {x: near.x0, z: near.z0, w: near.x1 - near.x0, h: near.z1 - near.z0}, 1.7); wide.t.needsUpdate = true; spotAt = null; dirty = true; }
+function paintSpot() {
+  const x = mode === 'ground' ? cam.position.x : aim.x, z = mode === 'ground' ? cam.position.z : aim.z;
+  if (spotAt && Math.hypot(spotAt[0] - x, spotAt[1] - z) < 450) return;
+  spotAt = [x, z]; const r = 1500; paint(tight.c, {x: x - r, z: z - r, w: 2 * r, h: 2 * r}, 1); tight.t.needsUpdate = true; U.spotBox.value.set(x - r, z - r, 2 * r, 2 * r);
+}
+// The piece of the old map around the viewer, at the full size of the scan.
+let crispAt = null, crispC = null;
+function crispen() {
+  const k = oldKey; if (!k || !U.fade.value || (mode === 'air' && dist > 9000)) return;
+  const D = ctx.DETAIL[k], S = 2048, N = 4096, [[s, w], [n, e]] = ctx.OLD[k].box, x0 = X(w), z0 = Z(n), mx = (X(e) - x0) / D.w, mz = (Z(s) - z0) / D.h, x = Math.round(((mode === 'ground' ? cam.position.x : aim.x) - x0) / mx - N / 2), z = Math.round(((mode === 'ground' ? cam.position.z : aim.z) - z0) / mz - N / 2);
+  if (crispAt && crispAt.k === k && Math.abs(x - crispAt.x) < 750 && Math.abs(z - crispAt.z) < 750) return;
+  const now_ = crispAt = {k, x, z}; if (!crispC) { crispC = sheet(N); U.oldN.value = crispC.t; }
+  Promise.all(D.t.filter(([a, b]) => a * S < x + N && a * S + S > x && b * S < z + N && b * S + S > z).map(([a, b]) => { const i = new Image(); i.src = `old/${k}-${a}-${b}.webp`; return i.decode().then(() => [i, a, b]).catch(() => null); })).then(l => {
+    if (crispAt !== now_) return; const g = crispC.c.getContext('2d'); g.clearRect(0, 0, N, N); for (const q of l) if (q) g.drawImage(q[0], q[1] * S - x, q[2] * S - z);
+    crispC.t.needsUpdate = true; U.oldNBox.value.set(x0 + x * mx, z0 + z * mz, N * mx, N * mz); U.crisp.value = 1; dirty = true;
+  });
+}
+let oldKey = null;
+function old(k, fade) {
+  dirty = true; U.fade.value = k ? fade : 0;
+  if (!k || k === oldKey) return; oldKey = k; U.crisp.value = 0; crispAt = null;
+  const o = ctx.OLD[k], [[s, w], [n, e]] = o.box;
+  new T.TextureLoader().load(o.img, t => { if (oldKey !== k) return; t.colorSpace = T.SRGBColorSpace; t.flipY = false; t.anisotropy = 8; U.old.value?.dispose(); U.old.value = t; U.oldBox.value.set(X(w), Z(n), X(e) - X(w), Z(s) - Z(n)); dirty = true; });
+}
+
+// Switches the ground, roads and everything on them between today and the 1860s.
+function landscape() {
+  const on = !!(ctx.then() && era), g = on ? past : today; if (era) era.group.visible = on;
+  if (near !== g) { near = g; nearMat.uniforms.slope.value = g.slope; for (const t of tiles) t.l = -1; }
+  if (on && mode === 'ground') [me.x, me.z] = era.clearOf(me.x, me.z);
+  tuftAt = null; paintWide();
+}
+async function loadEra() {
+  const [d, f, h] = await Promise.all([fetch('era.json').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
+  const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
+  for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
+  for (const m of era.farms) m.el = tagEl('farm3', m.n);
+  live = (window.LAND_PARTS || []).map(f => f({T, scene, cam, X, Z, H, Y, U, RAD, clamp, hash, era, D: d, figure, man, rider, field, cloth, TROOPS, tagEl, penned, wake: () => { dirty = true; }}) || {});
+}
+
+// ---- sky and light ----
+const sky = new T.Mesh(new T.SphereGeometry(80000, 32, 16), new T.ShaderMaterial({side: T.BackSide, depthWrite: false, depthTest: false, uniforms: {hor: U.fogC, top: {value: new T.Color()}, sun: {value: new T.Vector3(0, 1, 0)}, glow: {value: new T.Color()}, mist: U.mist},
+  vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}',
+  fragmentShader: 'uniform vec3 hor,top,sun,glow;uniform vec4 mist;varying vec3 d;void main(){vec3 v=normalize(d);float s=max(0.,dot(v,sun));vec3 c=mix(hor,top,pow(clamp(v.y,0.,1.),.55));c+=glow*(pow(s,8.)*.35*mix(pow(1.-clamp(v.y,0.,1.),5.)*2.6,1.,clamp(sun.y*5.,0.,1.))+pow(s,900.)*2.);if(mist.x>0.)c=mix(c,hor,1.-exp(-mist.x*exp(min(2.5,-mist.z*(cameraPosition.y-mist.y)))/(mist.z*max(v.y,.003))));gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}'}));
+sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
+const RAIN = {k: {value: 0}, t: {value: 0}, res: {value: new T.Vector2(1, 1)}, tint: {value: new T.Color()}};
+const rain = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({transparent: true, depthTest: false, depthWrite: false, uniforms: RAIN, vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: 'uniform float k,t;uniform vec2 res;uniform vec3 tint;float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}void main(){vec2 u=gl_FragCoord.xy/res.y;float a=0.;for(int i=0;i<2;i++){float s=1.+float(i)*.8;vec2 q=vec2((u.x+u.y*.1)*110.*s,u.y*2.6*s+t*(2.4+float(i)*1.3));float r=h(vec2(floor(q.x),floor(q.y)+float(i)*7.)),y=fract(q.y);a+=step(.8,r)*smoothstep(.16,0.,abs(fract(q.x)-.5))*smoothstep(0.,.25,y)*smoothstep(1.,.45,y)/s;}gl_FragColor=vec4(tint,a*k*.3);\n#include <colorspace_fragment>\n}'}));
+rain.renderOrder = 9; rain.frustumCulled = false; rain.visible = false; scene.add(rain);
+const sunL = new T.DirectionalLight(0xffffff, 2), ambL = new T.HemisphereLight(0xffffff, 0x777766, 1); scene.add(sunL, sunL.target, ambL);
+// ---- the hour, the sun and the recorded weather ----
+// The sun stands where it stood at Winchester (39.18 N) on that date and hour, by local solar time, which is what a watch kept in 1862.
+const PHI = 39.18 * RAD, SUN = {el: 0, az: 0, rise: 6, set: 18};
+const dayNo = d => { const [y, m, n] = d.split('-').map(Number); return Math.round((Date.UTC(y, m - 1, n) - Date.UTC(y, 0, 0)) / 864e5); };
+function sunAt(n, h) {
+  const dec = 23.44 * RAD * Math.sin(2 * Math.PI * (284 + n) / 365), ha = (h - 12) * 15 * RAD, w = Math.acos(clamp(-Math.tan(PHI) * Math.tan(dec), -1, 1)) / RAD / 15;
+  SUN.el = Math.asin(Math.sin(PHI) * Math.sin(dec) + Math.cos(PHI) * Math.cos(dec) * Math.cos(ha)) / RAD; SUN.az = Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(PHI) - Math.tan(dec) * Math.cos(PHI)) / RAD + 180;
+  SUN.rise = 12 - w; SUN.set = 12 + w; return SUN;
+}
+// The hour comes from the step’s own label, such as “9 a.m.” or “Dusk”; words like those follow the sun of that date.
+const WORDS = [[/first light|before dawn/i, 0, -.35], [/sunrise/i, 0, .1], [/late morning/i, 11], [/morning/i, 9], [/midday|\bnoon/i, 12], [/early afternoon/i, 13.5], [/late afternoon/i, 17], [/afternoon|clash/i, 15], [/dusk/i, 1, .3], [/evening/i, 1, -.9], [/night/i, 22]];
+function hourOf(t, n) { const m = [...t.matchAll(/(\d+)(?::(\d+))?(?=[^\d,]*([ap])\.m)/g)].at(-1); if (m) return m[1] % 12 + (m[2] || 0) / 60 + (m[3] === 'p' ? 12 : 0); const w = WORDS.find(w => w[0].test(t)); if (w) return w.length < 3 ? w[1] : (w[1] ? sunAt(n, 12).set : sunAt(n, 12).rise) + w[2]; const q = t.match(/(\d+):(\d+)/); return q ? +q[1] + q[2] / 60 : 13; }
+// Weather is shown only where it is recorded, and each entry names what was read for it (December 2026). Days that are not here are shown clear, which is no claim about them.
+// key: [hour, fog, cloud, rain] from 0 to 1, read off between the hours given. say: [from, to, words]. est: the part that is our own estimate.
+const WX = {
+  '1862-05-25': {key: [[3.6, 0, 0, 0], [4.2, 1, 0, 0], [5.7, 1, 0, 0], [6.6, .5, 0, 0], [8, 0, 0, 0]], say: [[4, 5.7, 'Heavy fog'], [5.7, 8, 'The fog is lifting']], est: 'How fast it cleared is our estimate',
+    by: 'National Park Service, “First Battle of Winchester”', url: 'https://www.nps.gov/articles/000/first-battle-of-winchester.htm'}, // a man of the 21st North Carolina: “impossible to see twenty steps in any direction”; later “the fog having partially lifted”. The Park Service's battlefield study, quoted on Wikipedia, has Jackson advance “at early dawn in a heavy fog”.
+  '1863-06-13': {key: [[17.5, 0, 0, 0], [19.5, 0, .85, 0], [20.4, 0, 1, 1]], say: [[19.5, 24, 'A storm, and heavy rain all night']], est: 'The hour it began is our estimate',
+    by: 'Hotchkiss’s journal, as cited by Wikipedia, “Second Battle of Winchester”', url: 'https://en.wikipedia.org/wiki/Second_Battle_of_Winchester'}, // “The night of 13 June a storm arose, and a strong rain drenched Winchester and the lower Valley all night long” (Hotchkiss, Make Me a Map of the Valley, p. 151). D. M. Wells, America's Civil War, March 1997: “a violent thunderstorm”.
+  '1863-06-14': {key: [[0, 0, 1, 1], [4, 0, 1, 1], [5, 0, .7, 0], [19.4, 0, .7, 0], [20.6, 0, 0, 0]], say: [[0, 4.5, 'Heavy rain all night'], [4.5, 19.6, 'A hot, cloudy day']],
+    by: 'D. M. Wells, “Second Battle of Winchester”, America’s Civil War, March 1997', url: 'https://historynet.com/second-battle-of-winchester-richard-ewell-takes-command/'}, // “June 14, 1863, was a hot, cloudy day in northern Virginia.” Lt. Randolph McKim, who was there, saw that evening “the sun sinking red and angry behind the western clouds” (A Soldier's Recollections). Nothing read says what the night of the 14th was like.
+  '1864-07-24': {key: [[20.2, 0, 0, 0], [21, 0, 1, 1]], say: [[20.4, 24, 'Rain after nightfall']], est: 'The hour it began is our estimate',
+    by: 'K. Rothemich, “The Battle of Second Kernstown”, Essential Civil War Curriculum', url: 'https://essentialcivilwarcurriculum.com/the-battle-of-second-kernstown.html'}, // Crook's men fell back to Bunker Hill “in a strong rain storm”; Wikipedia: “Most of the Federals spent the night out in the rain”. No account read gives the weather of the battle itself.
+  // Read and found silent on the weather: First Kernstown, March 23, 1862 (Wikipedia; P. S. Greenwalt, Essential Civil War Curriculum, who has March 22 “cloudy but not cold or stormy”); Rutherford's Farm, July 20, 1864 (National Park Service);
+  // Third Winchester, September 19, 1864 (National Park Service; Wikipedia; K. Dunn, American Battlefield Trust); the night of June 14 to 15, 1863.
+};
+const sky_ = {fog: 0, cloud: 0, rain: 0};
+function wxAt(d, h) { const k = WX[d]?.key; sky_.fog = sky_.cloud = sky_.rain = 0; if (!k) return sky_; let i = 0; while (i < k.length - 1 && k[i + 1][0] <= h) i++; const a = k[i], b = k[Math.min(k.length - 1, i + 1)], f = h <= a[0] || a === b ? 0 : (h - a[0]) / (b[0] - a[0]); sky_.fog = mix(a[1], b[1], f); sky_.cloud = mix(a[2], b[2], f); sky_.rain = mix(a[3], b[3], f); return sky_; }
+const light = {h: 13, fog: 0, cloud: 0, rain: 0, up: 60, night: 0}, goal = {h: 13, fog: 0, cloud: 0, rain: 0, m: 6, n: 172, d: '', told: false};
+let stopHour = null, stopDay = ''; const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+// Called when the step, the date or the stop changes, and while the clock runs.
+function aimLight() {
+  const bt = ctx.bt(), named = bt && bt.b.ph[bt.i].t.match(/^(June|July|May|March|September) (\d+),/); // a battle of several days names the day in the step’s label
+  const d = named ? bt.e.d.slice(0, 5) + String(MONTHS.indexOf(named[1]) + 1).padStart(2, "0") + "-" + named[2].padStart(2, '0') : (bt ? bt.e.d : ctx.date()).slice(0, 10); if (d !== goal.d) { goal.d = d; goal.m = +d.slice(5, 7); goal.n = dayNo(d); }
+  const own = !bt && stopHour != null && stopDay === d; goal.told = !!bt || own; goal.h = bt ? bt.hour ?? hourOf(bt.b.ph[bt.i].t, goal.n) : own ? stopHour : 13;
+  if (goal.told) { const w = wxAt(d, goal.h); goal.fog = w.fog; goal.cloud = w.cloud; goal.rain = w.rain; } else goal.fog = goal.cloud = goal.rain = 0;
+  tellSky();
+}
+const clockWord = h => { const m = Math.round(h * 12) * 5, H = Math.floor(m / 60) % 24, M = m % 60; if (!M && H % 12 === 0) return H ? 'Noon' : 'Midnight'; return (H % 12 || 12) + (M ? ':' + String(M).padStart(2, '0') : '') + (H < 12 ? ' a.m.' : ' p.m.'); };
+// The line in the corner: the hour, where the sun is, and the weather if someone recorded it.
+const sky3 = document.createElement('p'); sky3.id = 'sky3'; sky3.hidden = true; box.append(sky3); let skyKey = '';
+function tellSky() {
+  if (!goal.told) { if (!sky3.hidden) { sky3.hidden = true; skyKey = ''; } return; }
+  const h = goal.h, s = sunAt(goal.n, h), am = h < 12, sun = s.el < -8 ? 0 : s.el < -.5 ? 1 : s.el < 7 ? 2 : 3, w = WX[goal.d], said = w?.say.find(q => h >= q[0] && h < q[1]), key = Math.round(h * 12) + goal.d + sun + (said?.[2] || '');
+  if (key === skyKey) return; skyKey = key; sky3.hidden = false; sky3.textContent = '';
+  const b = document.createElement('b'); b.textContent = clockWord(h); sky3.append(b, sun === 3 ? ' ' : [', night', am ? ', before sunrise' : ', after sunset', am ? ', the sun just up' : ', the sun low in the west'][sun] + '. ');
+  if (said) { const a = document.createElement('a'); a.href = w.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = w.by; sky3.append(said[2] + ', per ', a, '. ' + (w.est ? w.est + '.' : '')); }
+}
+const col = a => new T.Color(a), KEY = [ // sun height in degrees: horizon, sky, sunlight (at night a cool light from the south, so the ground keeps its shape), shade, glow
+  [-16, '#2c3c58', '#0e172a', '#8498c6', '#7488b0', '#000000'], [-8, '#333f5c', '#121b32', '#10141c', '#8696ba', '#000000'], [-4, '#6f6c80', '#2b3b60', '#3a3f52', '#727c98', '#d0683a'], [0, '#bfa698', '#4a5f86', '#c08052', '#7b829c', '#d8743a'],
+  [9, '#e2cdb0', '#6d92bb', '#f2c892', '#9aa6b8', '#c08a4c'], [28, '#cbd8df', '#5e92c8', '#fff0d2', '#a9b7c6', '#8a7a58'], [75, '#c6d6e0', '#4c86c4', '#fffaf0', '#b2bfca', '#6a665c']].map(k => [k[0], ...k.slice(1).map(col)]);
+const C = [0, col(0), col(0), col(0), col(0), col(0)], mistC = col(0), grey = col(0); let wasMode = '';
+function setLight() {
+  const s = sunAt(goal.n, light.h), up = light.up = s.el, v = light.fog, cl = Math.max(light.cloud, light.rain), night = up < -8;
+  let i = KEY.findIndex(q => q[0] > up); if (i < 0) i = KEY.length - 1; i = Math.max(1, i); const a = KEY[i - 1], b = KEY[i], f = clamp((up - a[0]) / (b[0] - a[0]), 0, 1); for (let j = 1; j < 6; j++) C[j].copy(a[j]).lerp(b[j], f);
+  const dark = clamp((up + 9) / 15, .3, 1); light.night = clamp((-3 - up) / 5, 0, 1);
+  // Cloud: a grey lid, the sun dimmed and no warm glow. Fog: everything goes to the colour of the mist.
+  grey.set('#b3b9bd').multiplyScalar(dark); C[1].lerp(grey, cl * .8); C[2].lerp(grey.multiplyScalar(.82), cl * .9); C[5].multiplyScalar((1 - cl) * (1 - v * .8)); C[4].lerp(grey, cl * .35).multiplyScalar(1 + cl * .1);
+  mistC.set('#cdd1d3').multiplyScalar(dark); U.fogC.value.copy(C[1].lerp(mistC, Math.min(1, v * 1.2))); sky.material.uniforms.top.value.copy(C[2].lerp(mistC, v * .7)); sky.material.uniforms.glow.value.copy(C[5]);
+  const az = (night ? 205 : s.az) * RAD, el = (night ? 40 : Math.max(3.5, up)) * RAD; U.sun.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  { const a = s.az * RAD, e = up * RAD; sky.material.uniforms.sun.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); } // the sky shows the sun where it is, also once it is under the horizon; the ground is then lit from just above it
+  const dim = (1 - cl * .62) * (1 - v * .55); U.sunC.value.copy(C[3]).multiplyScalar(1.1 * dim); U.amb.value.copy(C[4]).multiplyScalar(1.05 + v * .12);
+  sunL.color.copy(C[3]); sunL.intensity = 3.9 * dim; sunL.position.copy(U.sun.value).multiplyScalar(1000); ambL.color.copy(C[4]); ambL.intensity = 3.2 * (1 + v * .12);
+  box.classList.toggle('night', up < -5); scene.fog.density = U.fogD.value = mix(3.2e-5, 5e-5, light.night) + light.cloud * 1.2e-5 + light.rain * 7e-5;
+  // Ground fog lies in the low ground: thickest below the height in MIST[1], thinning with height above it. It is far thinner than the twenty steps the soldier wrote of, so that the field can still be read.
+  MIST[0] = v * (mode === 'air' ? .0065 : .0042); MIST[2] = 1 / (26 * ve); rain.visible = light.rain > .02; RAIN.k.value = light.rain; RAIN.tint.value.copy(U.amb.value).multiplyScalar(.9); wasMode = mode;
+  const S = {3: ['#7d7a4e', '#9a8a60'], 5: ['#587d3b', '#86974f'], 6: ['#5d7f3c', '#939a52'], 7: ['#5c7340', '#8f8b56'], 9: ['#6c7c42', '#a89a5c']}[goal.m] || (goal.m > 9 || goal.m < 3 ? ['#77754f', '#988a64'] : ['#647d40', '#97975a']);
+  U.grass.value.set(S[0]); U.dry.value.set(S[1]);
+}
+
+// ---- soldiers: small figures built from boxes, with finer ones close by. They are posed in the vertex shader. ----
+// A part is [w (or a shape), h, d, x, y, z, colour, tilt, joint, dye, vary]. joint says which limb it belongs to (see DRILL), dye 1 fades the cloth, 2 picks a horse’s coat, 3 fades a little; vary shows it on some men only.
+function figure(parts) {
+  const pos = [], nor = [], rgb = [], limb = [], c = new T.Color();
+  for (const [w, h, d, x, y, z, tint, rx = 0, joint = 0, dye = 0, vary = 0] of parts) {
+    let b = w.isBufferGeometry ? w.clone() : new T.BoxGeometry(w, h, d); if (b.index) b = b.toNonIndexed(); b.rotateX(rx); b.translate(x, y, z); c.set(tint);
+    pos.push(...b.attributes.position.array); nor.push(...b.attributes.normal.array); for (let i = 0; i < b.attributes.position.count; i++) { rgb.push(c.r, c.g, c.b); limb.push(joint, dye, vary); }
+  }
+  const g = new T.BufferGeometry(); for (const [n, a] of [['position', pos], ['normal', nor], ['color', rgb], ['limb', limb]]) g.setAttribute(n, new T.Float32BufferAttribute(a, 3)); return g;
+}
+const man = (coat, legs, hat) => [[.17, .82, .2, -.11, .41, 0, legs], [.17, .82, .2, .11, .41, 0, legs], [.5, .66, .28, 0, 1.13, 0, coat], [.24, .26, .24, 0, 1.59, 0, '#c99b78'], [.3, .14, .34, 0, 1.75, -.02, hat], [.05, 1.35, .05, .3, 1.5, -.12, '#3b2a1c', .28]];
+const rider = (coat, legs, hat, horse) => [[.55, .62, 1.75, 0, 1.2, 0, horse], [.24, .8, .3, 0, 1.72, -.95, horse, .5], [.22, .26, .6, 0, 2.08, -1.28, horse], ...[[-.18, -.7], [.18, -.7], [-.18, .7], [.18, .7]].map(q => [.13, .95, .15, q[0], .47, q[1], horse]), [.8, .5, .3, 0, 1.45, .05, legs], [.48, .66, .28, 0, 1.95, .08, coat], [.24, .26, .24, 0, 2.42, .08, '#c99b78'], [.32, .14, .36, 0, 2.58, .06, hat]];
+// A field gun, muzzle forward, with four men around it.
+const field = (coat, legs, hat, tube) => {
+  const barrel = new T.CylinderGeometry(.09, .16, 1.75, 10).rotateX(-Math.PI / 2), rim = new T.TorusGeometry(.68, .05, 5, 16).rotateY(Math.PI / 2), wood = '#6b6a45', iron = '#2f2c28';
+  const crew = [[-1.35, -.5], [1.35, -.6], [-1.3, .95], [1.25, 1.5]].flatMap(([x, z]) => man(coat, legs, hat).slice(0, 5).map(q => { const p = [...q]; p[3] += x; p[5] += z; return p; }));
+  return [[barrel, 0, 0, 0, 1.12, -.45, tube, .05], [.16, .2, 2.7, 0, .56, 1.25, wood, .3], [1.5, .14, .16, 0, .74, 0, wood], [.34, .3, .8, 0, .92, .05, wood], ...[-.78, .78].flatMap(x => [[rim, 0, 0, x, .73, 0, iron], ...[0, .785, 1.571, 2.356].map(a => [.05, 1.32, .06, x, .73, 0, wood, a])]), ...crew];
+};
+// A tube through rings [x, y, z, half width, half depth], stacked along y or z. ends: close the first ring (1), the last (2) or both (3).
+function loft(rings, sides, ends = 0, axis = 'y') {
+  const ring = ([x, y, z, a, b]) => Array.from({length: sides}, (_, i) => { const t = (i + .5) / sides * 2 * Math.PI, p = Math.cos(t) * a, q = Math.sin(t) * b; return axis === 'y' ? [x + p, y, z + q] : [x + p, y + q, z]; }), R = rings.map(ring), out = [];
+  const tri = (a, b, c, m) => { const u = b.map((v, i) => v - a[i]), w = c.map((v, i) => v - a[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], k = n.reduce((s, v, i) => s + v * ((a[i] + b[i] + c[i]) / 3 - m[i]), 0); out.push(...a, ...(k < 0 ? c : b), ...(k < 0 ? b : c)); };
+  for (let j = 1; j < R.length; j++) { const m = [0, 1, 2].map(i => (rings[j - 1][i] + rings[j][i]) / 2); for (let i = 0; i < sides; i++) { const k = (i + 1) % sides; tri(R[j - 1][i], R[j - 1][k], R[j][k], m); tri(R[j - 1][i], R[j][k], R[j][i], m); } }
+  const mid = [0, 1, 2].map(i => (rings[0][i] + rings.at(-1)[i]) / 2); for (const [bit, r] of [[1, R[0]], [2, R.at(-1)]]) if (ends & bit) for (let i = 1; i < sides - 1; i++) tri(r[0], r[i], r[i + 1], mid);
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(out, 3)); g.computeVertexNormals(); return g;
+}
+const skin = '#b98a68', leather = '#231f1b', part = (g, tint, joint = 0, dye = 0, vary = 0) => [g, 0, 0, 0, 0, 0, tint, 0, joint, dye, vary], mirror = f => [-1, 1].flatMap(f);
+const musket = [[.05, 1.05, .06, 0, .52, .01, '#4a3020', 0, 5], [.035, 1.02, .035, 0, .92, -.02, '#8b8983', 0, 5]];
+// Far off: a leg, a leg, a coat, a head, a hat and a musket, as before.
+const lineman = (coat, legs, hat, dye) => [[.17, .82, .2, -.11, .41, 0, legs, 0, 1, dye], [.17, .82, .2, .11, .41, 0, legs, 0, 2, dye], [.5, .66, .28, 0, 1.13, 0, coat, 0, 0, dye], [.24, .26, .24, 0, 1.59, 0, skin], [.3, .14, .34, 0, 1.75, -.02, hat, 0, 0, dye], [.05, 1.42, .05, 0, .71, 0, '#3b2a1c', 0, 5]];
+// Close by. Most Union men in the East wore the sack coat and cap, most Confederates a short jacket and a felt hat. kepi: share of men in a cap. pack: share with a knapsack; the others wear a blanket roll or neither.
+const soldier = (coat, legs, cap, felt, dye, kepi, pack, short) => [
+  ...mirror(s => [part(loft([[s * .1, .86, 0, .105, .115], [s * .1, .45, 0, .08, .09]], 5), legs, s < 0 ? 1 : 2, dye), part(loft([[s * .1, .46, 0, .08, .09], [s * .1, .07, .01, .075, .085]], 5), legs, s < 0 ? 11 : 12, dye), [.1, .08, .27, s * .1, .04, -.05, leather, 0, s < 0 ? 11 : 12],
+    part(loft([[s * .26, 1.45, 0, .06, .07], [s * .27, 1.13, 0, .055, .065]], 5, 1), coat, s < 0 ? 3 : 4, dye), part(loft([[s * .27, 1.14, 0, .055, .062], [s * .27, .89, 0, .045, .05]], 5), coat, s < 0 ? 13 : 14, dye), [.07, .1, .08, s * .27, .84, 0, skin, 0, s < 0 ? 13 : 14]]),
+  part(loft([[0, short ? .84 : .7, 0, short ? .18 : .22, short ? .13 : .165], [0, .98, 0, .18, .13], [0, 1.34, 0, .23, .145], [0, 1.47, 0, .1, .08]], 6, 2), coat, 0, dye), part(loft([[0, .96, 0, .192, .142], [0, 1.02, 0, .195, .144]], 6), leather),
+  [.18, .15, .08, .1, .92, .17, leather], [.08, .22, .2, -.25, .84, .05, short ? '#8d8468' : '#2c2a27'], [.07, .17, .17, -.27, .98, .1, '#6f6a5c', .78],
+  part(loft([[0, 1.45, 0, .06, .06], [0, 1.54, 0, .06, .065]], 5), skin), part(loft([[0, 1.51, -.02, .06, .075], [0, 1.6, 0, .085, .1], [0, 1.74, 0, .085, .1]], 6, 3), skin), part(loft([[0, 1.55, .025, .082, .095], [0, 1.72, .02, .092, .1]], 6, 2), '#46301f'),
+  part(loft([[0, 1.69, 0, .096, .112], [0, 1.765, -.012, .09, .1], [0, 1.8, -.045, .078, .08]], 6, 2), cap, 0, dye, kepi), [.15, .015, .08, 0, 1.695, -.135, leather, .2, 0, 0, kepi],
+  part(loft([[0, 1.685, 0, .19, .2], [0, 1.705, 0, .175, .19]], 7, 3), felt, 0, dye, -kepi), part(loft([[0, 1.7, 0, .1, .12], [0, 1.83, .01, .08, .1]], 6, 2), felt, 0, dye, -kepi),
+  [.33, .34, .13, 0, 1.2, .22, leather, 0, 0, 0, pack], [.36, .11, .12, 0, 1.43, .21, '#7b7a78', .4, 0, 0, pack],
+  part(new T.TorusGeometry(1, .16, 4, 9).scale(.36, .23, .36).rotateX(Math.PI / 2).rotateZ(-.85).translate(0, 1.2, 0), short ? '#847a66' : '#8b8a86', 0, 0, -pack - .25),
+  ...musket, [.016, .45, .016, .02, 1.64, -.02, '#a9a9a4', 0, 5, 0, .7]];
+// A horse and rider. Four legs with a knee, a neck that nods and a tail; the coat’s colour is picked for each animal.
+const mount = (coat, legs, hat, dye, fine) => { const n = fine ? 7 : 5, H = '#6a4630', P = '#1d1713', q = (g, j, d = 2, c = H) => part(g, c, j, d); return [
+  q(loft([[0, 1.2, .98, .1, .16], [0, 1.22, .82, .25, .3], [0, 1.2, .35, .28, .31], [0, 1.18, -.25, .27, .33], [0, 1.2, -.72, .22, .31], [0, 1.22, -.92, .1, .17]].filter((_, i) => fine || i % 5 && i !== 2 || i % 5 === 0), n, 3, 'z'), 20),
+  q(loft([[0, 1.18, -.68, .16, .26], [0, 1.62, -1.0, .1, .17], [0, 1.94, -1.2, .08, .12]], fine ? 6 : 4), 25), q(loft([[0, 1.97, -1.08, .07, .1], [0, 1.94, -1.28, .095, .14], [0, 1.78, -1.56, .06, .08], [0, 1.72, -1.68, .055, .065]].filter((_, i) => fine || i !== 2), fine ? 6 : 4, 3, 'z'), 25),
+  ...(fine ? [...mirror(s => [[.035, .12, .04, s * .055, 2.1, -1.14, H, 0, 25, 2]]), [.05, .62, .1, 0, 1.76, -.93, P, -.62, 25], [.6, .03, .62, 0, 1.51, .06, coat], [.38, .1, .5, 0, 1.55, .08, '#3a2a1e'], [.42, .12, .16, 0, 1.6, .38, '#77736a']] : []),
+  part(loft([[0, 1.36, 1.0, .05, .06], [0, 1.0, 1.14, .08, .08], [0, .62, 1.12, .03, .03]].filter((_, i) => fine || i !== 1), 4), P, 26),
+  ...[[-1, -.66, 21], [1, -.66, 22], [-1, .74, 23], [1, .74, 24]].flatMap(([s, z, j]) => { const x = s * .16, hind = z > 0; return [q(loft([[x, 1.16, z, .09, hind ? .19 : .13], [x, .52, z + (hind ? .12 : 0), .05, .065]], fine ? 5 : 3), j), part(loft([[x, .54, z + (hind ? .12 : 0), .046, .06], [x, .1, z + (hind ? .05 : 0), .035, .042], [x, 0, z + (hind ? .02 : -.03), .06, .075]].filter((_, i) => fine || i !== 1), fine ? 5 : 3), P, j + 10)]; }),
+  ...(fine ? [...mirror(s => [part(loft([[s * .17, 1.62, .1, .1, .11], [s * .33, 1.3, -.2, .075, .085]], 5), legs, 40, dye), part(loft([[s * .33, 1.32, -.2, .07, .08], [s * .34, .84, -.06, .055, .06]], 5), leather, 40), [.09, .08, .26, s * .34, .82, -.12, leather, 0, 40]]),
+    part(loft([[0, 1.55, .1, .2, .15], [0, 1.78, .1, .175, .13], [0, 2.12, .08, .225, .145], [0, 2.25, .08, .1, .08]], 6, 2), coat, 40, dye), part(loft([[0, 1.74, .1, .19, .143], [0, 1.8, .1, .192, .144]], 6), leather, 40), part(loft([[0, 2.23, .08, .06, .06], [0, 2.32, .07, .07, .08], [0, 2.4, .08, .085, .1], [0, 2.53, .08, .085, .1]], 6, 2), skin, 40),
+    part(loft([[0, 2.475, .08, .19, .2], [0, 2.495, .08, .175, .19]], 7, 3), hat, 40, dye), part(loft([[0, 2.49, .08, .1, .12], [0, 2.61, .09, .08, .1]], 6, 2), hat, 40, dye), part(loft([[-.26, 2.2, .08, .06, .065], [-.29, 1.92, .0, .05, .055]], 5, 1), coat, 40, dye), part(loft([[-.29, 1.93, .0, .05, .05], [-.1, 1.76, -.24, .04, .045]], 5), coat, 40, dye),
+    part(loft([[.26, 2.22, .08, .06, .065], [.28, 1.92, .08, .05, .055], [.28, 1.66, .08, .04, .045]], 5, 1), coat, 27, dye), [.07, .1, .08, .28, 1.62, .08, skin, 0, 27]]
+  : [[.74, .46, .28, 0, 1.45, .0, legs, 0, 40, dye], [.46, .62, .28, 0, 1.93, .08, coat, 0, 40, dye], [.22, .24, .22, 0, 2.36, .08, skin, 0, 40], [.32, .13, .34, 0, 2.52, .07, hat, 0, 40, dye]]),
+  [.03, .95, .045, .28, 1.12, .08, '#b4b4ae', 0, 28], [.05, .95, .06, .28, 1.4, .02, '#3b2a1c', 0, 29]]; };
+// The drill. act = [pose, phase, chance, how far into the pose]. On foot: 0 standing at the shoulder, 1 marching, 2 loading and firing, 3 the same on one knee, 4 charging, 5 standing by a gun, 6 working the rammer, 7 bent at the trail, 8 carrying at a walk, 9 carrying, 10 the double-quick with the musket at the trail, 11 firing lying down (the figure itself is laid flat), 12 fallen, 13 ducking, 14 a hurt man walking bent, 15 getting over a fence.
+// Mounted: 1 walk, 2 standing and firing now and then, 4 gallop with the sabre, 5 an officer or driver, 6 a team horse without a rider.
+const DRILL = `attribute vec4 act;attribute vec3 limb;vec3 P,N;
+vec3 tx(vec3 p,float a){float s=sin(a),c=cos(a);return vec3(p.x,p.y*c-p.z*s,p.y*s+p.z*c);}
+vec3 ty(vec3 p,float a){float s=sin(a),c=cos(a);return vec3(p.x*c+p.z*s,p.y,p.z*c-p.x*s);}
+void bend(vec3 o,float a){P=o+tx(P-o,a);N=tx(N,a);}
+void swing(vec3 o,float a){P=o+ty(P-o,a);N=ty(N,a);}
+void ride(int id,int ps,float f,float m){
+ if(ps==6&&(id==40||id>=27&&id<=29)||id==28&&ps!=4||id==29&&(ps>=4)){P=vec3(0.,1.2,0.);return;}
+ float w=6.2832*f,run=ps==4?m:0.,go=ps==1||ps>=4?m:0.;
+ if(id==27||id==28||id==29){float up=ps==2?m*(smoothstep(.8,.86,f)+1.-smoothstep(.04,.09,f)):0.,a=.35+up*1.2+run*(2.25+.12*sin(w));vec3 o=vec3(.26,2.2,.08);if(id==28)bend(vec3(.28,1.6,.08),.5);if(id==29)bend(vec3(.28,1.5,.02),mix(1.15,-.05,up));bend(o,a);swing(o,.12);}
+ if(id>=21&&id<=24||id>=31){if(id<40){int k=id>30?id-31:id-21;bool hind=k>1;float o=ps==4?(k==0?.5:k==1?.62:k==2?0.:.12):(k==0?.25:k==1?.75:k==2?0.:.5),t=w+6.2832*o,amp=ps==4?.72:.36,z=hind?.74:-.66;
+  if(id>30)bend(vec3(0.,.53,z+(hind?.12:0.)),go*(hind?.45:-1.)*(ps==4?1.5:.8)*max(0.,cos(t)));
+  bend(vec3(0.,1.12,z),go*amp*sin(t));}}
+ if(id==25)bend(vec3(0.,1.25,-.62),(ps==4?-.32*m+.1*sin(w):go*.06*sin(2.*w))-(1.-go)*max(0.,act.z*2.6-1.9)*.9);
+ if(id==26)bend(vec3(0.,1.36,1.),run*.9+.12*sin(w));
+ bend(vec3(0.,1.1,0.),run*.09*sin(w+.6));P.y+=run*.12*(1.+sin(w))*.5+(go-run)*.025*sin(2.*w);
+}
+void drill(){
+ P=position;N=normal;int id=int(limb.x+.5),ps=int(act.x+.5);float f=act.y,m=act.w;
+ if(limb.z>0.&&act.z>=limb.z||limb.z<0.&&act.z<-limb.z){P=vec3(0.,1.,0.);return;}
+ if(id>=20){ride(id,ps,f,m);return;}
+ bool foot=ps==1||ps==4||ps==8||ps==10||ps==14;float s=sin(6.2832*f),c=cos(6.2832*f),big=ps==4?.72:ps==10?.62:ps==14?.22:.42,drop=0.,lean=0.,inw=0.;
+ vec4 leg=vec4(0.),arm=vec4(.05,.15,.12,.3),arm0=arm,gun=vec4(.29,.84,-.13,.07),gun0=gun;
+ if(foot)leg=vec4(big*s,-big*1.35*max(0.,c),-big*s,-big*1.35*max(0.,-c));
+ if(ps==1){arm=vec4(-.4*s,.25,.25,1.8);gun=vec4(.2,1.08,-.24,.5);}
+ else if(ps==4){arm=vec4(.75,.75,-.1,1.35);inw=.35;gun=vec4(.2,1.05,-.2,-1.3);lean=-.2;}
+ else if(ps==2||ps==3){
+  float aim=smoothstep(.86,.9,f)+1.-smoothstep(.02,.05,f),load=smoothstep(.07,.12,f)*(1.-smoothstep(.72,.77,f)),ram=load*smoothstep(.34,.37,f)*(1.-smoothstep(.55,.58,f));
+  arm=mix(vec4(.75,.8,.05,1.45),vec4(.55,.95,.75,1.15),load);arm.z+=ram*(.55+.5*sin(f*190.));arm=mix(arm,vec4(1.28,.3,1.15,1.1),aim);inw=mix(.45,.3,aim);
+  gun=mix(vec4(.12,1.12,-.28,-.75),vec4(-.02,.42,-.34,-.1),load);gun=mix(gun,vec4(.15,1.46,-.36,-1.55),aim);gun.z+=.07*exp(-f*160.);gun.w+=.12*exp(-f*120.);
+  leg=vec4(.2,-.05,-.2,-.05)*(1.-load);if(ps==3){drop=.4;leg=vec4(1.5,-1.5,0.,-1.5);gun.y+=load*.3;}}
+ else if(ps==6){arm=vec4(1.05,.35,1.05,.35);lean=-.22-.1*s;leg=vec4(.3,-.1,-.25,0.);}
+ else if(ps==7){arm=vec4(1.1,.3,1.1,.3);inw=.2;lean=-.75;leg=vec4(.35,-.5,-.1,-.1);}
+ else if(ps==8||ps==9){arm=vec4(.55,1.25,.55,1.25);inw=.5;}
+ else if(ps==10){arm=vec4(-.45*s,.8,.18+.12*s,.45);gun=vec4(.3,.9,-.02,-1.38);lean=-.14;}
+ else if(ps==11){float aim=smoothstep(.86,.9,f)+1.-smoothstep(.02,.05,f);arm=mix(vec4(2.2,.9,2.,1.2),vec4(2.75,.25,2.6,.5),aim);gun=vec4(.17,1.72,-.1+.05*(1.-aim),0.);gun.y-=.07*exp(-f*160.);leg=vec4(.08,0.,-.1,-.25);}
+ else if(ps==12){arm=vec4(.5+act.z,.4,-.5,1.1*act.z);leg=vec4(.3*act.z,-.6*act.z,-.15,-.2);}
+ else if(ps==13){arm=vec4(.9,1.35,.95,1.3);inw=.3;gun=vec4(.2,.98,-.3,-.85);lean=-.6;leg=vec4(.7,-1.4,.7,-1.4);drop=.18;}
+ else if(ps==14){arm=vec4(.35,1.,.15,.2);lean=-.38;}
+ else if(ps==15){arm=vec4(1.15,.5,.5,.7);gun=vec4(.26,1.12,-.22,-.55);lean=-.45;leg=vec4(1.35,-1.25,.25,-.7);}
+ leg*=m;arm=mix(arm0,arm,m);gun=mix(gun0,gun,m);drop*=m;lean*=m;inw*=m;
+ if(id==1||id==11){if(id==11)bend(vec3(-.1,.45,0.),leg.y);bend(vec3(-.1,.83,0.),leg.x);}
+ else if(id==2||id==12){if(id==12)bend(vec3(.1,.45,0.),leg.w);bend(vec3(.1,.83,0.),leg.z);}
+ else{
+  if(id==3||id==13){vec3 o=vec3(-.27,1.42,0.);if(id==13)bend(vec3(-.27,1.13,0.),arm.y);bend(o,arm.x);swing(o,-inw);}
+  if(id==4||id==14){vec3 o=vec3(.27,1.42,0.);if(id==14)bend(vec3(.27,1.13,0.),arm.w);bend(o,arm.z);swing(o,inw);}
+  if(id==5){if(ps==5||ps>=7&&ps<=9||ps==12||ps==14){P=vec3(0.,1.,0.);return;}
+   if(ps==6){P=vec3((P.y/1.42-.5)*2.7+.45+.45*s,1.12+P.x*.8,-.62+P.z*.8);N=N.yxz;return;}
+   P.y-=.4;P=tx(P,gun.w)+gun.xyz;N=tx(N,gun.w);}
+  bend(vec3(0.,.85,0.),lean);}
+ P.y+=(foot?.035*abs(c)*m:0.)-drop;
+}
+`;
+const drilled = () => { const m = new T.MeshLambertMaterial({vertexColors: true}); m.onBeforeCompile = q => { q.vertexShader = DRILL + q.vertexShader.replace('#include <beginnormal_vertex>', 'drill();vec3 objectNormal=N;').replace('#include <begin_vertex>', 'vec3 transformed=P;').replace('#include <color_vertex>', `#include <color_vertex>
+ float dv=fract(act.z*17.31),dw=fract(act.z*41.7);if(limb.y==1.)vColor.rgb*=mix(vec3(.62,.52,.4),vec3(1.12,1.12,1.12),dv)*(.85+.3*dw);else if(limb.y==3.)vColor.rgb*=.8+.4*dv;else if(limb.y==2.)vColor.rgb=(dv<.5?vec3(.115,.05,.024):dv<.74?vec3(.2,.075,.03):dv<.9?vec3(.03,.024,.021):vec3(.34,.33,.31))*(.8+.4*dw);`); }; return m; };
+const CAP = 7000, cloth = new T.MeshLambertMaterial({vertexColors: true}), moving = drilled();
+const crowd = (parts, cap, m) => { const g = figure(parts), o = new T.InstancedMesh(g, m, cap); if (m === moving) { const a = o.act = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); a.setUsage(T.DynamicDrawUsage); g.setAttribute('act', a); } o.frustumCulled = false; o.count = 0; o.instanceMatrix.setUsage(T.DynamicDrawUsage); scene.add(o); return o; };
+const BLUE = ['#2b4c8c', '#7391bd', '#203a70'], GRAY = ['#8d8a80', '#8b7355', '#6d6353'], NEAR_U = ['#263b69', '#728bb2'], NEAR_C = ['#94918a', '#8b7760'];
+const TROOPS = {u: crowd(lineman(...BLUE, 3), CAP, moving), c: crowd(lineman(...GRAY, 1), CAP, moving), p: crowd(lineman(...GRAY, 1).slice(0, 5), 500, moving), uc: crowd(mount(...BLUE, 3), 1600, moving), cc: crowd(mount(...GRAY, 1), 1600, moving), ug: crowd(field(...BLUE, '#3a3a3a').slice(0, 14), 200, cloth), cg: crowd(field(...GRAY, '#8a6a35').slice(0, 14), 200, cloth)};
+// The finer figures stand in for the far ones within about 65 yards. The limber carries the ammunition chest and is drawn by six horses.
+const rimL = new T.TorusGeometry(.68, .05, 4, 14).rotateY(Math.PI / 2);
+const CLOSE = {u: crowd(soldier(...NEAR_U, '#25365e', '#2b2723', 3, .82, .3), 700, moving), c: crowd(soldier(...NEAR_C, '#86837b', '#6a5a47', 1, .3, .1, true), 700, moving), p: crowd(soldier(...NEAR_C, '#86837b', '#6a5a47', 1, .3, -2, true).filter(q => q[8] !== 5 && !(Math.abs(q[10]) > 1.5)), 500, moving), uc: crowd(mount(...NEAR_U, '#2b2723', 3, true), 260, moving), cc: crowd(mount(...NEAR_C, '#6a5a47', 1, true), 260, moving),
+  limber: crowd([[1.2, .42, .55, 0, 1.05, 0, '#5f6144'], [1.24, .04, .6, 0, 1.28, 0, '#2f2c28'], [1.5, .14, .16, 0, .74, 0, '#6b6a45'], [.1, .1, 3, 0, .78, -1.6, '#6b6a45'], ...[-.78, .78].flatMap(x => [[rimL, 0, 0, x, .73, 0, '#2f2c28'], ...[0, .785, 1.571, 2.356].map(a => [.05, 1.32, .06, x, .73, 0, '#6b6a45', a])])], 80, cloth)};
+// ---- flags ----
+// Union: the national color, with 34 stars until July 4, 1863 and 35 after West Virginia came in, beside the blue regimental color with the arms of the United States; cavalry has the swallowtail guidon of 1862.
+// Confederate: the square battle flag of the Army of Northern Virginia. It was first given out near Centreville in November 1861, after Jackson had left for the Valley, so his own old regiments have the first national flag in spring 1862. That last point is a deduction, not a record of each regiment.
+const poleG = new T.CylinderGeometry(.018, .02, 1.22, 5), wideG = new T.PlaneGeometry(1, .62, 14, 2), squareG = new T.PlaneGeometry(.74, .74, 12, 2); poleG.translate(0, .61, 0); wideG.translate(.5, -.31, 0); squareG.translate(.37, -.37, 0);
+const wave = {value: 0}, FLAG = {}, RED = '#b3202c', NAVY = '#22356b', CREAM = '#efe9da', GOLD = '#d2a544';
+const DYE = {
+  star(g, x, y, r, c = CREAM) { g.fillStyle = c; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? r * .4 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); },
+  stripes(g, w, h) { for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? CREAM : RED; g.fillRect(0, i * h / 13, w, h / 13 + 1); } g.fillStyle = NAVY; g.fillRect(0, 0, w * .42, h * 7 / 13); },
+  union(g, w, h, n) { this.stripes(g, w, h); const rows = n === 34 ? [7, 7, 6, 7, 7] : [7, 7, 7, 7, 7]; rows.forEach((k, j) => { for (let i = 0; i < k; i++) this.star(g, w * .42 * (i + .5 + (7 - k) / 2) / 7, h * 7 / 13 * (j + .5) / 5, h * .037); }); },
+  guidon(g, w, h, n) { this.stripes(g, w, h); const x = w * .21, y = h * 3.5 / 13; for (const [k, r] of [[1, 0], [12, .1], [18, .185]]) for (let i = 0; i < k; i++) { if (k === 1 && n === 34) continue; const a = i / k * 6.283; this.star(g, x + Math.cos(a) * r * h * 1.18, y + Math.sin(a) * r * h * 1.18, h * .027, GOLD); } for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.star(g, x + a * w * .175, y + b * h * .22, h * .027, GOLD); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.moveTo(w + 1, h * .12); g.lineTo(w * .7, h / 2); g.lineTo(w + 1, h * .88); g.fill(); g.globalCompositeOperation = 'source-over'; },
+  regiment(g, w, h, n) { // the eagle with a shield on its breast, olive branch and arrows, under an arc of stars, a scroll below
+    g.fillStyle = '#27458f'; g.fillRect(0, 0, w, h); g.strokeStyle = GOLD; g.lineWidth = h * .035; g.strokeRect(0, 0, w, h); const X0 = w / 2, Y0 = h * .52, k = h / 100;
+    for (let i = 0; i < n; i++) { const r = i % 2, m = Math.ceil(n / 2) - r * (n % 2), a = Math.PI * (1.08 + .84 * ((i >> 1) + .5) / m); this.star(g, X0 + Math.cos(a) * (r ? 47 : 55) * k * 1.12, Y0 + 6 * k + Math.sin(a) * (r ? 38 : 46) * k, 2.3 * k, CREAM); }
+    const poly = (c, l) => { g.fillStyle = c; g.beginPath(); for (const [x, y] of l) g.lineTo(X0 + x * k, Y0 + y * k); g.fill(); };
+    for (const s of [-1, 1]) { poly('#8a5a2c', [[s * 4, -6], [s * 16, -22], [s * 34, -27], [s * 44, -20], [s * 40, -15], [s * 41, -9], [s * 34, -6], [s * 33, 1], [s * 25, 2], [s * 20, 8], [s * 6, 9]]); poly('#6f4521', [[s * 4, 12], [s * 13, 20], [s * 11, 23], [s * 3, 16]]); }
+    poly('#8a5a2c', [[-7, -8], [7, -8], [8, 10], [6, 26], [-6, 26], [-8, 10]]); poly(CREAM, [[-4, -8], [-5, -18], [-1, -22], [4, -20], [5, -8]]); poly(GOLD, [[-4, -19], [-10, -16], [-4, -15]]);
+    poly(CREAM, [[-7, -4], [7, -4], [7, 8], [0, 15], [-7, 8]]); poly(NAVY, [[-7, -4], [7, -4], [7, 0], [-7, 0]]); for (const x of [-6, -2, 2, 6]) poly(RED, [[x - 1, 0], [x + 1, 0], [x + 1, 9], [x - 1, 9]]);
+    g.lineWidth = k * 1.6; g.strokeStyle = '#5c8a44'; g.beginPath(); g.moveTo(X0 - 12 * k, Y0 + 20 * k); g.quadraticCurveTo(X0 - 24 * k, Y0 + 20 * k, X0 - 30 * k, Y0 + 10 * k); g.stroke(); g.strokeStyle = CREAM; for (const d of [0, 3, 6]) { g.beginPath(); g.moveTo(X0 + 11 * k, Y0 + 21 * k); g.lineTo(X0 + 29 * k, Y0 + (9 + d) * k); g.stroke(); }
+    g.lineWidth = k * 7; g.strokeStyle = '#a9322f'; g.beginPath(); g.moveTo(X0 - 46 * k, Y0 + 30 * k); g.quadraticCurveTo(X0, Y0 + 43 * k, X0 + 46 * k, Y0 + 30 * k); g.stroke(); },
+  battle(g, w, h, far) { g.fillStyle = CREAM; g.fillRect(0, 0, w, h); const b = far ? 0 : w * .035; g.fillStyle = RED; g.fillRect(b, b, w - 2 * b, h - 2 * b); g.save(); g.beginPath(); g.rect(b, b, w - 2 * b, h - 2 * b); g.clip(); for (const [c, t] of far ? [[NAVY, .15]] : [[CREAM, .185], [NAVY, .145]]) { g.strokeStyle = c; g.lineWidth = w * t; g.beginPath(); g.moveTo(0, 0); g.lineTo(w, h); g.moveTo(w, 0); g.lineTo(0, h); g.stroke(); } g.restore(); if (far) return; this.star(g, w / 2, h / 2, w * .05); for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (const r of [.135, .265, .395]) this.star(g, w / 2 + a * r * w, h / 2 + c * r * h, w * .05); },
+  bars(g, w, h) { [RED, CREAM, RED].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, i * h / 3, w, h / 3 + 1); }); g.fillStyle = NAVY; g.fillRect(0, 0, w * .4, h * 2 / 3); for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283 - 1.571; this.star(g, w * .2 + Math.cos(a) * h * .22, h / 3 + Math.sin(a) * h * .22, h * .05); } }
+};
+function bunting(kind, n) {
+  const k = kind + (n || ''); if (FLAG[k]) return FLAG[k]; const c = document.createElement('canvas'); c.width = 512; c.height = kind === 'battle' ? 512 : 318; DYE[kind](c.getContext('2d'), c.width, c.height, n);
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; const m = FLAG[k] = new T.MeshLambertMaterial({map: t, side: T.DoubleSide, alphaTest: kind === 'guidon' ? .5 : 0});
+  m.onBeforeCompile = q => { q.uniforms.wave = wave; q.vertexShader = 'uniform float wave;\n' + q.vertexShader.replace('#include <beginnormal_vertex>', 'float fx=position.x,fa=fx*8.-wave*4.6+position.y*1.6,fb=fx*15.-wave*7.3-position.y*2.;vec3 objectNormal=normalize(vec3(-fx*(.62*cos(fa)+.3*cos(fb))*normal.z,0.,normal.z));').replace('#include <begin_vertex>', 'vec3 transformed=position;transformed.z+=fx*(.085*sin(fa)+.022*sin(fb));transformed.y+=fx*.03*sin(fx*5.-wave*4.)-fx*fx*.05;'); };
+  return m;
+}
+// From high up the white edges would wash a flag out to pink, so the battle flag is drawn there without them and the blue color changes places with the national one.
+const colors = (o, bt) => { const day = bt.e.d, stars = day < '1863-07-04' ? 34 : 35; if (o.side === 'u') return o.cav ? [['guidon', stars]] : o.guns ? [['union', stars]] : [['union', stars, 'regiment'], ['regiment', stars, 'union']]; return [[bt.e.id === 'k1' || bt.e.id === 'w1' && /^w/.test(o.id) ? 'bars' : 'battle', '', 'battle']]; };
+const poleM = new T.MeshLambertMaterial({color: '#3f3022'});
+const units = {}; // id: {flag, yaw, sgn, last, moving, el}
+const drop = id => { const u = units[id]; scene.remove(u.flag); u.el.remove(); delete units[id]; };
+const mat4 = new T.Matrix4(), q4 = new T.Quaternion(), v3 = new T.Vector3(), s3 = new T.Vector3(), UPV = new T.Vector3(0, 1, 0);
+const hash = i => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); }, HT = Float32Array.from({length: 2400}, (_, i) => hash(i));
+let marching = false, fired = [];
+const SEG = new Float32Array(30), SEGY = new Float32Array(10), SEGQ = Array.from({length: 10}, () => new T.Quaternion());
+// Puts one figure in the scene: the finer one close by, none at all outside the view.
+const n = {}, eye = new T.Vector3(), side3 = new T.Vector3(), spin = new T.Quaternion(); let fineIn = 60, wideTan = 1;
+function place1(k, x, y, z, q, s, pose = 0, phase = 0, chance = 0, how = 1) {
+  const dx = x - cam.position.x, dy = y - cam.position.y, dz = z - cam.position.z; const deep = dx * eye.x + dy * eye.y + dz * eye.z; if (deep < -5 * s || Math.abs(dx * side3.x + dy * side3.y + dz * side3.z) > Math.max(0, deep) * wideTan + 5 * s) return;
+  if (look && look.man(k, x, y, z, q, s, pose, phase, chance, how)) return;
+  let m = CLOSE[k], c = 'near ' + k; if (!m || m !== CLOSE.limber && dx * dx + dy * dy + dz * dz > fineIn * fineIn || (n[c] ||= 0) >= m.instanceMatrix.count) { m = TROOPS[k]; c = k; if (!m || (n[c] ||= 0) >= m.instanceMatrix.count) return; }
+  const i = n[c]++; m.setMatrixAt(i, mat4.compose(v3.set(x, y, z), q, s3.set(s, s, s))); if (m.act) { const a = m.act.array, j = i * 4; a[j] = pose; a[j + 1] = phase; a[j + 2] = chance; a[j + 3] = how; }
+}
+const RELOAD = 20; // seconds: three rounds a minute was the drill book’s pace for a trained man
+// A gun’s crew, each in the place the drill gave him: [side, back, turn, pose]. The first swabs and rams at the muzzle, the second loads, two stand at the wheels, the gunner is at the trail and the last brings rounds from the limber.
+const CREW = [[.68, -1.98, 90], [-.95, -1.75, -90], [1.25, .75, 20], [-1.25, 1.05, -25], [.35, 2.75, 0], [-1.6, 4.2, 10]];
+const penned = bt => bt ? bt.e.id === 'w3' && bt.i === bt.b.ph.length - 1 : (d => d >= '1864-09-20' && d <= '1864-10-15')(ctx.date().slice(0, 10));
+// ---- the ground as the men meet it ----
+// Built once when the old landscape loads: every 3 m piece of fence, stone wall and earthwork in a grid of 16 m squares (each square lists the pieces within 15 m of it), the woods as a coarse picture, the tree trunks, and the houses (era.js). Single men close to the viewer look themselves up in it; nothing is searched frame by frame.
+let terr = null;
+function lay(D, era) {
+  const C = 16, K = 100003, R = 15, cells = new Map(), P = [];
+  const piece = (a, b, c, d, kind) => { const L = Math.hypot(c - a, d - b) || 1, i = P.length / 6; P.push((a + c) / 2, (b + d) / 2, (c - a) / L, (d - b) / L, L / 2, kind); for (let u = Math.floor((Math.min(a, c) - R) / C); u <= Math.floor((Math.max(a, c) + R) / C); u++) for (let v = Math.floor((Math.min(b, d) - R) / C); v <= Math.floor((Math.max(b, d) + R) / C); v++) { const key = u * K + v, l = cells.get(key); l ? l.push(i) : cells.set(key, [i]); } };
+  // The same pieces era.js draws: a fence is left out where a road passes (the gap or gate) and where a house stands on it.
+  const run = (l, kind, min) => { for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, d] = l[i], n = Math.max(1, Math.round(Math.hypot(c - a, d - b) / 3)); for (let j = 0; j < n; j++) { const x = a + (c - a) * (j + .5) / n, z = b + (d - b) * (j + .5) / n; if (min && (era.offRoad(x, z) < min || era.clearOf(x, z)[0] !== x)) continue; piece(a + (c - a) * j / n, b + (d - b) * j / n, a + (c - a) * (j + 1) / n, b + (d - b) * (j + 1) / n, kind); } } };
+  D.fences.forEach((f, i) => run(f, i % 4 === 1 ? 2 : 1, 7)); for (const f of D.stone) run(f, 2, 3); for (const f of D.iron) run(f, 1, 4);
+  for (const t of [...D.trench, D.spur, ...D.opened.map(o => o.l)]) run(t, 3, 0); for (const f in D.forts) run([...D.forts[f], D.forts[f][0]], 3, 0);
+  // Woods: one byte for every 12 m square, read with a soft edge.
+  const [x0, z0, x1, z1] = D.box, G = 12, nx = Math.ceil((x1 - x0) / G) + 2, nz = Math.ceil((z1 - z0) / G) + 2, W = new Uint8Array(nx * nz), xs = [];
+  for (const p of D.woods) { let a = 1e9, b = -1e9; for (const q of p) { a = Math.min(a, q[1]); b = Math.max(b, q[1]); } for (let j = Math.max(0, Math.floor((a - z0) / G)); j <= Math.min(nz - 1, Math.floor((b - z0) / G)); j++) { const z = z0 + (j + .5) * G; xs.length = 0; for (let i = 0, k = p.length - 1; i < p.length; k = i++) { const [c, d] = p[i], [e, f] = p[k]; if (d > z !== f > z) xs.push(c + (e - c) * (z - d) / (f - d)); } xs.sort((m, n) => m - n); for (let i = 0; i + 1 < xs.length; i += 2) for (let c = Math.max(0, Math.ceil((xs[i] - x0) / G - .5)); c <= Math.min(nx - 1, Math.floor((xs[i + 1] - x0) / G - .5)); c++) W[j * nx + c] = 1; } }
+  const wood = (x, z) => { const u = (x - x0) / G - .5, v = (z - z0) / G - .5, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= nx - 1 || j >= nz - 1) return 0; const o = j * nx + i, a = W[o], b = W[o + 1], c = W[o + nx], d = W[o + nx + 1]; if (!(a + b + c + d)) return 0; const e = u - i, f = v - j; return (a + (b - a) * e) * (1 - f) + (c + (d - c) * e) * f; };
+  // Trunks, each listed in every 4 m square its foot touches.
+  const trunk = new Map(), tr = era.trunks; for (let i = 0; i < tr.length; i += 2) { const x = tr[i], z = tr[i + 1]; for (let u = Math.floor((x - 1) / 4); u <= Math.floor((x + 1) / 4); u++) for (let v = Math.floor((z - 1) / 4); v <= Math.floor((z + 1) / 4); v++) { const key = u * K + v, l = trunk.get(key); l ? l.push(x, z) : trunk.set(key, [x, z]); } }
+  const ponds = D.ponds.map(p => ({p, x0: Math.min(...p.map(q => q[0])), x1: Math.max(...p.map(q => q[0])), z0: Math.min(...p.map(q => q[1])), z1: Math.max(...p.map(q => q[1]))}));
+  return {cells, P: Float32Array.from(P), wood, trunk, solid: era.solid, ponds};
+}
+// One man meets the ground. He is delayed where his way crosses a fence or wall and climbs it, is loose among trees, steps round a trunk, goes round a house by its side and round a pond; where his line has halted beside a fence, a wall or a bank that runs along it, he settles behind it.
+// Everything is worked out from where his place in the ranks is now, so the same moment always gives the same picture. Answers in QX, QZ, QL (lift), QP (pose).
+let QX = 0, QZ = 0, QL = 0, QP = 0;
+function meet(x, z, j, r, hx, hz, go, cw, cover, fx, fz, ax, az, s) {
+  QL = 0; QP = 0; const F = terr, wd = F.wood(x, z); if (wd > 0) { x += (HT[j + 31] - .5) * 3 * wd * s; z += (HT[j + 37] - .5) * 3 * wd * s; }
+  const L = F.cells.get(Math.floor(x / 16) * 100003 + Math.floor(z / 16));
+  if (L) { const P = F.P; let best = 1e9, bi = -1, bc = 0, cross = 1e9, ck = 0;
+    for (let n = 0; n < L.length; n++) { const o = L[n] * 6, dx = x - P[o], dz = z - P[o + 1], tx = P[o + 2], tz = P[o + 3], hl = P[o + 4], a = dx * tx + dz * tz, c = dz * tx - dx * tz, e = Math.max(0, Math.abs(a) - hl), d2 = e * e + c * c;
+      if (d2 < best) { best = d2; bi = o; bc = c; }
+      if (go > 0) { const nh = hz * tx - hx * tz; if (nh > .25 || nh < -.25) { const past = c / nh; if (past > -.3 && past < cross && Math.abs(a - past * (hx * tx + hz * tz)) <= hl + .05) { cross = past; ck = P[o + 5]; } } } }
+    const Dl = (ck === 2 ? 2.6 : 1.8) + 2.6 * HT[j + 25], R = Dl * 2.6;
+    if (cross < R) { const p2 = cross < 0 ? cross : cross < Dl ? cross * .3 : Dl * .3 + (cross - Dl) / (R - Dl) * (R - Dl * .3), b = (cross - p2) * go; x -= hx * b; z -= hz * b; if (p2 < .9 && ck !== 3) { QL = Math.sin(Math.PI * (p2 + .3) / 1.2) * (ck === 2 ? .7 : .95) * s * go; QP = 15; } }
+    else if (bi >= 0 && cw > 0) { const tx = P[bi + 2], tz = P[bi + 3], d = Math.sqrt(best), bank = P[bi + 5] === 3, keep = (bank ? 2.6 : .6) * s;
+      if (cover && d < 15 && Math.abs(tx * ax + tz * az) > .5) { const side = fz * tx - fx * tz > 0 ? -1 : 1, cur = bc * side; if (cur > -4) { const wgt = cw * (d < 9 ? 1 : 1 - (d - 9) / 6), sh = (keep + (r * .95 + HT[j + 27] * .25) * s - cur) * wgt * side; x -= tz * sh; z += tx * sh; if (wgt > .6) QP = bank || r || HT[j + 29] > .3 ? 3 : 11; } }
+      else if (d < keep && !go) { const sh = (keep - Math.abs(bc)) * (bc < 0 ? -1 : 1) * cw; x -= tz * sh; z += tx * sh; } }
+  }
+  const tr = F.trunk.get(Math.floor(x / 4) * 100003 + Math.floor(z / 4)); if (tr) for (let n = 0; n < tr.length; n += 2) { const dx = x - tr[n], dz = z - tr[n + 1], d2 = dx * dx + dz * dz; if (d2 < .49 && d2 > 1e-4) { const d = Math.sqrt(d2), k = (.7 - d) / d; x += dx * k; z += dz * k; } }
+  for (let n = 0; n < 3; n++) { const l = F.solid.get(Math.floor(x / 20) * 10007 + Math.floor(z / 20)); if (!l) break; let hit = false;
+    for (let m = 0; m < l.length; m++) { const b = l[m], u = (x - b.x) * b.c + (z - b.z) * b.s, v = -(x - b.x) * b.s + (z - b.z) * b.c, du = b.w - Math.abs(u), dv = b.d - Math.abs(v); if (du <= 0 || dv <= 0) continue; hit = true;
+      // on the march a man goes round by the side: the way out that lies across his heading counts as shorter
+      let p = u, q = v; if (du * (.3 + Math.abs(hx * b.c + hz * b.s) * go) < dv * (.3 + Math.abs(hz * b.c - hx * b.s) * go)) p = (u < 0 ? -1 : 1) * (b.w + .05); else q = (v < 0 ? -1 : 1) * (b.d + .05); x = b.x + p * b.c - q * b.s; z = b.z + p * b.s + q * b.c; }
+    if (!hit) break; }
+  for (const o of F.ponds) { if (x < o.x0 || x > o.x1 || z < o.z0 || z > o.z1) continue; const p = o.p; let inside = false, bd = 1e9, bx = x, bz = z; for (let i = 0, k = p.length - 1; i < p.length; k = i++) { const a = p[i][0], b = p[i][1], c = p[k][0], d = p[k][1]; if (b > z !== d > z && x < (c - a) * (z - b) / (d - b) + a) inside = !inside; const u = c - a, v = d - b, t = clamp(((x - a) * u + (z - b) * v) / (u * u + v * v || 1), 0, 1), e = Math.hypot(a + u * t - x, b + v * t - z); if (e < bd) { bd = e; bx = a + u * t; bz = b + v * t; } } if (inside) { x = bx + (bx - x) / (bd || 1); z = bz + (bz - z) / (bd || 1); } }
+  QX = x; QZ = z;
+}
+// The fallen. A share of the figures, never a count: where a unit stood under fire during a step, some of its figures go down and lie where the unit then was. Worked out once for a step from the planned movement, so it is the same however the step is played.
+// For each unit: [when (0 to 1), x, z, place along the line, rank, kind (1 a wounded man helped back), rear x, rear z] for each figure.
+function fallen(bt, pl, i) {
+  if (pl._fall) return pl._fall; const M = window.Moves, N = 12, rest = M.rest(bt.b, i), ids = Object.keys(bt.b.at[i]), out = pl._fall = {}, S = [];
+  for (let m = 0; m <= N; m++) { const a = m < N ? M.at(pl, m / N) : pl.end, row = {}; for (const id of ids) { const st = a[id] || rest[id]; if (st) row[id] = [X(st.p[1]), Z(st.p[0]), st.p[2] * RAD, st.p[3], st.rout || 0, 1]; } S.push(row); }
+  ids.forEach((id, n) => { const U = bt.b.units[id]; if (U[2] === 2 && U[3] || !S[0][id]) return; const cum = [0]; let tot = 0;
+    for (let m = 0; m < N; m++) { const a = S[m][id]; let foot = 1e9, gun = 1e9, tx = 0, tz = 0; for (const jd of ids) { const V = bt.b.units[jd], b = S[m][jd]; if (V[0] === U[0] || !b) continue; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (V[2] === 2 && V[3]) gun = Math.min(gun, d); else if (d < foot) { foot = d; tx = b[0] - a[0]; tz = b[1] - a[1]; } }
+      a[5] = tx * Math.sin(a[2]) + tz * Math.cos(a[2]) < 0 ? -1 : 1; tot += (foot < 160 ? 1 : foot < 420 ? .55 : 0) * (1 + a[4] * .5) + (gun < 1300 ? .12 : 0); cum.push(tot); }
+    const many = Math.min(36, Math.round(tot / N * S[0][id][3] * .09)), F = out[id] = new Float32Array(many * 8);
+    for (let q = 0; q < many; q++) { const c = hash(n * 31.7 + q * 1.37 + i * 7.1) * tot; let m = 0; while (m < N - 1 && cum[m + 1] < c) m++; const fr = clamp((c - cum[m]) / (cum[m + 1] - cum[m] || 1), 0, 1), A = S[m][id], B = S[m + 1][id] || A, ang = A[2] + short(B[2] - A[2]) * fr, len = A[3] + (B[3] - A[3]) * fr, t = hash(n * 17.3 + q * 5.11 + i), r = hash(n + q * 2.9 + i * 3.3) < .5 ? 0 : 1, w = (t - .5) * len, bk = r * 1.25 + hash(q + n) * .6, sg = A[5];
+      F.set([(m + fr) / N, A[0] + (B[0] - A[0]) * fr + Math.cos(ang) * w - sg * Math.sin(ang) * bk, A[1] + (B[1] - A[1]) * fr - Math.sin(ang) * w - sg * Math.cos(ang) * bk, t, r, hash(q * 9.7 + n * 3.1 + i) < .25 ? 1 : 0, -sg * Math.sin(ang), -sg * Math.cos(ang)], q * 8); } });
+  return out;
+}
+// Smoke, flashes, thrown earth and shot are all points, placed afresh each frame from how long ago each thing happened on the battle clock: nothing is kept from frame to frame.
+const PUFFS = 3000, pg = new T.BufferGeometry(), PP = new Float32Array(PUFFS * 3), PA = new Float32Array(PUFFS * 3); pg.setAttribute('position', new T.BufferAttribute(PP, 3)); pg.setAttribute('a', new T.BufferAttribute(PA, 3)); let pn = 0;
+const dot = (x, y, z, size, alpha, tint) => { if (pn >= PUFFS || alpha <= 0) return; const o = pn++ * 3; PP[o] = x; PP[o + 1] = y; PP[o + 2] = z; PA[o] = size; PA[o + 1] = alpha; PA[o + 2] = tint; };
+// A cloud of powder smoke t seconds old that lives l seconds: a flash at first if hot, then it rolls out, rises and thins.
+const cloud = (x, y, z, s, t, l, vx, vz, thin, hot) => { if (t < 0 || t > l) return; const k = t / l, r = 1 - Math.exp(-t * 2.5), h = hot && t < .11; dot(x + t * s * .5 + vx * r, y + t * s * .55, z + vz * r, s * (h ? (thin ? .9 : 2.6) : 3.5 + 9 * k), h ? 2 : (thin ? .68 : .8) * Math.min(1, k * 8) * (1 - k), 0); };
+// Earth thrown up where something strikes: a few brown points that jump and fall back.
+const spurt = (x, y, z, s, t, big) => { if (t < 0 || t > 1.5) return; for (let q = 0; q < 3; q++) { const l = .9 + q * .3, up = (2.2 + q * 1.6) * big; if (t < l) dot(x + (q - 1) * s * .5 * t, y + s * (up * t - 2.2 * big * t * t + .3), z + (1 - q) * s * .4 * t, s * (1.1 + 2.2 * t) * big, .78 * (1 - t / l), 1); } };
+const HITS = new Float32Array(64 * 5), MINE = new Int8Array(12), GONE = new Uint8Array(1500), tip = new T.Quaternion(), XV = new T.Vector3(1, 0, 0); let hits = 0, nh = 0, shells = 0, owed = 0, lastShot = -1e9, fresh = 0, tbLast = 0, idle0 = -1, idleKey = null;
+const hit = (x, z, t, n, kind) => { if (hits < 64 && t >= 0 && t < 3.6) { const o = hits++ * 5; HITS[o] = x; HITS[o + 1] = z; HITS[o + 2] = t; HITS[o + 3] = n; HITS[o + 4] = kind; } };
+// Each gun fires on its own beat of the battle clock. Returns the seconds since its last shot and sets SHOTN to that shot’s number.
+let SHOTN = 0; const beat = (u, i, tb) => { const P = 11 + 7 * HT[i * 3 + u.seed], v = (tb + HT[i * 3 + u.seed + 1] * P) / P; SHOTN = Math.floor(v); return (v - SHOTN) * P; };
+// What a battery’s fire does at the other end. Under about 350 yards canister: a fan of dust kicked up in front of the guns. Farther off solid shot, which strikes, throws up earth and skips on, or shell, which bursts over the line or on the ground with a flash, smoke and a ring of dust.
+// The 12-pounder’s shot left at about 440 m a second and slowed quickly; 380 is used for the whole flight. Where each round lands along the enemy’s line is drawn by lot: no record says where single rounds fell.
+function fire(o, n, tb) {
+  const e = o.tg, d = o.td, u = units[o.id], S = clamp(units[e.id]?.s || u.s || 1, 1, 30), dx = (e.x - o.x) / d, dz = (e.z - o.z) / d, ea = e.p[2] * RAD, la = o.p[2] * RAD, tf = d / 380;
+  for (let i = 0; i < o.guns; i++) { const since = beat(u, i, tb), k = SHOTN, r1 = hash(k * 7.13 + i * 3.7 + u.seed), r2 = hash(k * 3.31 + i * 9.1 + u.seed), r3 = hash(k * 5.77 + i * 1.9 + u.seed), t = since - tf;
+    const w = (r1 - .5) * e.p[3] * .9, over = (r2 - .5) * 50 * (.5 + d / 1500), tx = e.x + Math.cos(ea) * w + dx * over, tz = e.z - Math.sin(ea) * w + dz * over, gw = ((i + .5) / o.guns - .5) * o.p[3], gx = o.x + Math.cos(la) * gw, gz = o.z - Math.sin(la) * gw;
+    if (d < 330) { if (since < 2.4) { for (let q = 0; q < 10; q++) { const far = 25 + (q + hash(k + q * 1.3 + i)) * 26, off = (hash(k * 2.1 + q * 7.7 + i) - .5) * .32, a = since - far / 300, c = Math.cos(off), sn = Math.sin(off), px = gx + (dx * c - dz * sn) * far, pz = gz + (dz * c + dx * sn) * far; if (a > 0 && a < 1.1 && far < d + 30) dot(px, Y(px, pz) + S * (.4 + a * 1.4), pz, S * (1.2 + 2.6 * a), .6 * (1 - a / 1.1), 1); } hit(tx, tz, since - d / 300, n, 0); } continue; }
+    if (t < -tf || t > 6) continue; const ty = Y(tx, tz);
+    if (r3 < .42) { // solid shot: seen in the air as a dark speck, then three strikes, each shorter and smaller
+      for (let m = 0; m < 3; m++) { const d0 = m < 2 ? 0 : 50, d1 = m === 0 ? 0 : m === 1 ? 50 : 85, a0 = m ? (m - 1) * .5 : -tf, f = (t - a0) / (m * .5 - a0), x0 = m ? tx + dx * d0 : gx, z0 = m ? tz + dz * d0 : gz, x1 = tx + dx * d1, z1 = tz + dz * d1;
+        if (f > 0 && f <= 1) { const px = x0 + (x1 - x0) * f, pz = z0 + (z1 - z0) * f; dot(px, Y(px, pz) + S * .4 + (m ? 3 / m * S : d * .012) * 4 * f * (1 - f) + (m ? 0 : S * (1 - f)), pz, S * .42, .95, 2); }
+        spurt(x1, Y(x1, z1), z1, S, t - m * .5, 1 - m * .25); }
+      hit(tx, tz, t, n, 1); continue; }
+    if (t < 0) continue; const air = r3 < .8, hb = air ? S * (5 + 6 * r2) : S * .7, by = ty + hb;
+    if (t < (S > 3 ? .3 : .1)) dot(tx, by, tz, S * (air ? 4.5 : 5.5) * (S > 3 ? 1.5 : 1), 2, 0);
+    if (t < 5.5) { shells++; const r = 1 - Math.exp(-t * 2.2); dot(tx + t * S * .5, by + t * S * .45 + (air ? 0 : r * S * 1.5), tz, S * (3 + 5.5 * r + t * .5), .72 * (S > 3 ? 1.3 : 1) * Math.min(1, t * 12) * (1 - t / 5.5) ** .7, air ? 0 : 3); }
+    if (t < 1.4) { const R = S * (air ? 4 + 3 * r1 : 7.5) * (1 - Math.exp(-t * 3.2)), ring = air ? 5 : 9; for (let q = 0; q < ring; q++) { const a = (q + r1) / ring * 6.283, px = tx + Math.cos(a) * R * (air ? .4 + hash(k + q * 3.3) : 1), pz = tz + Math.sin(a) * R * (air ? .4 + hash(k + q * 5.1) : 1); dot(px, Y(px, pz) + S * (.35 + t * .7), pz, S * (air ? .9 + t : 1.5 + 2.2 * t), .75 * (1 - t / 1.4), 1); } }
+    hit(tx, tz, t, n, air ? 2 : 3); if (t < fresh) heard('boom', tx, tz);
+  }
+}
+function troops(dt, now) {
+  const bt = ctx.bt(), kk = bt ? bt.k ?? 1 : 1; marching = false; pn = 0; hits = 0; shells = 0; for (const k in n) n[k] = 0; cam.getWorldDirection(eye); side3.setFromMatrixColumn(cam.matrixWorld, 0); wideTan = Math.tan(cam.fov * RAD / 2) * cam.aspect * 1.04; fineIn = 60 * clamp((mode === 'ground' ? 58 : 45) / cam.fov, 1, 3);
+  // The battle clock, in seconds: it runs with the step, stops when the step is held or paused, runs backward if the step is dragged back, and runs on by the wall clock once the step is over so that a standing fight does not freeze.
+  if (bt && kk >= 1) { const key = bt.e.id + bt.i; if (idle0 < 0 || idleKey !== key) { idle0 = now; idleKey = key; } } else idle0 = -1;
+  const dur = bt ? (bt.plan?.dur || 6000) / 1000 : 0, tb = calm || !bt ? 0 : bt.i * 97 + kk * dur + (kk < 1 ? 0 : (now - idle0) / 1000), dtc = tb - tbLast, jump = dtc < 0 || dtc > .6, T0 = tb; tbLast = tb; fresh = jump ? 0 : dtc; owed = Math.min(6, owed + dt * 30);
+  for (const id in units) if (!bt || units[id].e !== bt.e || !(id in bt.now)) drop(id);
+  if (bt) {
+    const list = Object.entries(bt.now).map(([id, p], n) => ({n, id, p, side: bt.b.units[id][0], cav: bt.b.units[id][2] === 1, guns: bt.b.units[id][2] === 2 && bt.b.units[id][3], x: X(p[1]), z: Z(p[0])}));
+    const down = bt.plan && window.Moves?.ready ? fallen(bt, bt.plan, bt.i) : null, before = down && bt.i > 0 ? fallen(bt, window.Moves.plan(bt.b, bt.i - 1), bt.i - 1) : null;
+    // First the guns: what each battery is aimed at, and what its rounds are doing at the other end, so that the men there can be seen to duck.
+    list.forEach(o => { if (!o.guns) return; let gd = 3200, ge = null; for (const e of list) if (e.side !== o.side) { const d = Math.hypot(e.x - o.x, e.z - o.z); if (d < gd) { gd = d; ge = e; } } o.tg = ge; o.td = gd; const st = bt.st?.[o.id], u = units[o.id]; o.hot = !calm && !!ge && gd > 1 && gd < 2600 && !(st && (st.moving || st.limber)); if (o.hot && u) fire(o, ge.n, tb); });
+    for (const o of list) {
+      const {id, p, x, z} = o, a = p[2] * RAD, len = p[3], u = units[id] ||= newUnit(id, o, bt); let ax = Math.cos(a), az = -Math.sin(a);
+      // What the movement engine (move.js) says of this unit: whether it is moving and which way, how far it is folded into column along its spine, how broken it is, skirmishers out, guns limbered.
+      const st = bt.st?.[id], sp = st?.spine && st.form > 0 ? st.spine : null, form = sp ? st.form : 0, rt = st ? st.rout : 0, going = !!st?.moving, L = going ? st.leg : null, legs = bt.plan?.tracks?.[id];
+      // How far it is from a halt, in metres: counted from where the step’s first leg began and to where its last leg ends. The men’s unevenness on the march grows over the first yards and they settle into cover over the last.
+      let halt = 1e9; if (L && legs) { if (L === legs[0]) halt = st.s; if (L === legs[legs.length - 1]) halt = Math.min(halt, L.S - st.s); } const mv = going ? clamp(halt / 12, 0, 1) : 0, cw = going ? 1 - clamp(halt / 25, 0, 1) : 1;
+      u.moving = going; marching ||= going;
+      // Guns in action point at the nearest enemy within range, whatever angle the battery was drawn at: on the flat map a battery is a round mark, so its recorded angle says little. On the move they keep the recorded line.
+      if (o.guns) { const gd = o.td, ge = o.tg; let tx = ax, tz = az; if (ge && gd > 1 && !going) { tx = -(ge.z - z) / gd; tz = (ge.x - x) / gd; }
+        if (u.gl) { if (tx * u.gl[0] + tz * u.gl[1] < 0) { tx = -tx; tz = -tz; } const k = calm || jump ? 1 : Math.min(1, dt * 2.5); tx = u.gl[0] + (tx - u.gl[0]) * k; tz = u.gl[1] + (tz - u.gl[1]) * k; const n = Math.hypot(tx, tz) || 1; tx /= n; tz /= n; u.gl[0] = tx; u.gl[1] = tz; } else u.gl = [tx, tz];
+        ax = tx; az = tz; }
+      // Face the way they are marching, or else the closest enemy.
+      let fx = -az, fz = ax, dir = going ? st.hx * fx + st.hz * fz : 0; // across the line
+      let foe = 5000, foot = 5000, toFoe = 0; for (const e of list) if (e.side !== o.side) { const d = Math.hypot(e.x - x, e.z - z); if (!e.guns && d < foot) foot = d; if (d < foe) { foe = d; toFoe = (e.x - x) * fx + (e.z - z) * fz; } }
+      if (Math.abs(dir) < .35 && toFoe) dir = toFoe;
+      if (dir) u.sgn = Math.sign(dir); fx *= u.sgn; fz *= u.sgn;
+      const yaw = Math.atan2(-fx, -fz); u.yaw ??= yaw; let t = short(yaw - u.yaw); u.yaw += Math.abs(t) < .02 || calm || jump ? t : t * Math.min(1, dt * 5); if (Math.abs(t) > .02) marching = true;
+      const cx = cam.position.x - x, cz = cam.position.z - z, along = clamp(cx * ax + cz * az, -len / 2, len / 2), dist = Math.hypot(cx - ax * along, cz - az * along, cam.position.y - Y(x, z));
+      // The figures grow with distance so that they can still be seen, but slowly between about 250 m and 1,200 m, where more of the men are drawn instead, each smaller.
+      const s0 = dist * (mode === 'ground' ? .0075 : .0062) * cam.fov / (mode === 'ground' ? 58 : 45), s = clamp(s0 < 1.6 ? s0 : s0 < 7.44 ? 1.6 + (s0 - 1.6) * .6 : Math.min(s0, 5.1 + (s0 - 7.44) * 1.141), 1, 42), wideBy = Math.pow(2, Math.round(Math.log2(s) - .25)), gap = (o.guns ? 4.4 : o.cav ? 1.5 : .78) * wideBy, k = o.side + (o.guns ? 'g' : o.cav ? 'c' : ''), mesh = TROOPS[k], cap = mesh.instanceMatrix.count, per = o.guns ? clamp(Math.floor(len / gap) + 1, 2, o.guns) : Math.min(Math.floor((len / gap) / 2) * 2 + 1, o.cav ? 220 : 700);
+      const pitch = Math.max(len, o.guns ? gap * (per - 1) : 0) / Math.max(1, per - 1); q4.setFromAxisAngle(UPV, u.yaw);
+      // What they are doing. On the march: at the quick step with the musket on the shoulder; at the double-quick with it at the trail when the hours given for the move make it faster than about four miles an hour, when coming up within half a mile of the enemy, or when rallying; at the charge with the bayonet levelled in the last few hundred yards. A change of pose eases out of the old one and into the new.
+      let fast = false; if (L && bt.plan.clock && L.S > 50) { const hrs = (L.u1 - L.u0) * (bt.plan.clock[1] - bt.plan.clock[0]); fast = hrs > 0 && L.S / (hrs * 3600) > 1.7; }
+      const toward = toFoe * u.sgn > 0, closing = going && toward && foot < (o.cav ? 1000 : 350) && form < .3, quick = going && !o.cav && !o.guns && form < .3 && (fast || toward && foot < 800 || L?.mode === 'rally'), ordered = form < .5 && rt < .5;
+      const want = !ordered ? (going && !calm && rt < .5 ? 1 : 0) : calm ? (foot < 750 && !o.guns ? 2 : 0) : going ? (closing ? 4 : quick ? 10 : 1) : foot < 750 && !o.guns ? 2 : 0;
+      // In column each stretch of the spine has its own heading, so the men follow the bends of the road.
+      if (sp) { const wq = clamp((form - .25) * 2, 0, 1), hd = st.head ? 1 : -1, f0x = -az, f0z = ax; for (let c = 0; c < 10; c++) { const dx = sp[c + 1][0] - sp[c][0], dz = sp[c + 1][1] - sp[c][1], d = Math.hypot(dx, dz) || 1, tx = dx / d, tz = dz / d; SEG[c * 3] = tx; SEG[c * 3 + 1] = tz; SEG[c * 3 + 2] = -tz * f0x + tx * f0z < 0 ? -1 : 1; SEGY[c] = u.yaw + short(Math.atan2(-tx * hd, -tz * hd) - u.yaw) * wq; SEGQ[c].setFromAxisAngle(UPV, SEGY[c]); } }
+      const fleeing = rt > 0 && going && !calm, fy = rt > 0 ? Math.atan2(-st.hx, -st.hz) : 0, deep = rt > 0 ? (30 + len * .2) * (going ? 1 : .5) * clamp(s / 3, 1, 3.5) : 0;
+      if (jump || calm) { u.pose = want; u.how = 1; } else { if (want !== u.pose && (u.how -= dt * 3) <= 0) { u.pose = want; u.how = 0; } if (want === u.pose) u.how = Math.min(1, u.how + dt * 2.5); u.how = Math.max(0, u.how); }
+      const rate = o.cav ? (u.pose === 4 ? 1.9 : .95) : u.pose === 4 ? 1.35 : u.pose === 10 ? 1.2 : .95, step = T0 * rate, foeLine = u.pose === 2 && u.how > .9 && !calm, rf = o.cav ? .4 : 1;
+      // Close by, each man is himself: he meets the ground (meet), keeps his own pace and falls a little behind and catches up, and the unit’s fallen leave gaps in the ranks.
+      const fine = !!terr && s < 5.1, hx = going ? st.hx : 0, hz = going ? st.hz : 0, cover = !o.cav && !going || cw > 0 && !o.cav, quota = Math.min(1, (s < 1.5 ? 260 : 100) / per), F = down?.[id], P0 = before?.[id]; nh = 0; for (let h = 0; h < hits && nh < 12; h++) if (HITS[h * 5 + 3] === o.n) MINE[nh++] = h;
+      let gaps = false; if (F && F.length && wideBy === 1 && !o.guns && rt < .2 && form < .3) { GONE.fill(0, 0, per * 2); for (let q = 0; q < F.length; q += 8) if (F[q] <= kk) { GONE[Math.round(F[q + 3] * (per - 1)) + F[q + 4] * per] = 1; gaps = true; } }
+      // From the air the smoke of a line that is firing hangs in front of it as a bank that rolls and thins; close by, each musket makes its own.
+      if (foeLine && s > 1.5 && !o.guns) { const dense = Math.min(1, (s - 1.5) / 1.5), nb = clamp(Math.round(len / (5 * s)), 3, 18), y0 = Y(x, z); for (let b = 0; b < nb; b++) { const h = HT[b * 3 + u.seed], P = 7 + 6 * HT[b * 3 + u.seed + 1], v = T0 / P + h, t = (v - Math.floor(v)) * P, w = ((b + hash(Math.floor(v) * 3.7 + b + u.seed)) / nb - .5) * len, f = s * (2.5 + t * .9), bx = x + ax * w + fx * f, bz = z + az * w + fz * f; dot(bx + t * s * .35, (nb > 6 ? Y(bx, bz) : y0) + s * (1.6 + t * .35), bz, s * (5 + 1.3 * t), .62 * dense * Math.min(1, t * 1.5) * (1 - t / P), 0); if (t < .22) dot(bx, y0 + s * 1.5, bz, s * 2.2, 2, 0); } }
+      let sx = 0, sz = 0, sn = 0; // where the men really are: a column or a broken crowd may be far from the unit's own point
+      if (o.guns) battery(o, u, {x, z, ax, az, fx, fz, s, per, pitch, k, T0, sp, lim: st ? st.limber : going}); else
+      for (let r = 0; r < 2; r++) for (let i = 0; i < per; i++) {
+        if (gaps && GONE[i + r * per]) continue;
+        const j = i + r * 977, h1 = HT[j], w = (i - (per - 1) / 2) * pitch + (h1 - .5) * gap * .3, back = r * (o.cav ? 3.4 : 1.25) * s + (HT[j + 5] - .5) * s * .35, tall = s * (.94 + HT[j + 9] * .12), g = HT[j + 3];
+        // his own unevenness on the march: a slow sway of his own, a ripple that runs along the rank, and now and then a man who drops some yards behind and closes up again
+        const lag = mv > 0 ? mv * s * (.45 * Math.sin(T0 * (.5 + h1 * .7) + h1 * 40) + .5 * Math.sin(i * .13 * wideBy - T0 * .9 + u.seed) + (HT[j + 19] < .07 ? 5 * Math.max(0, Math.sin(T0 * .23 + g * 6.283)) ** 2 : 0)) : 0;
+        let px = x + ax * w - fx * back, pz = z + az * w - fz * back, pose = u.pose, ph = 0, q = q4, how = u.how, lift = 0, yw = u.yaw, own = false, idle = false;
+        if (rt > 0) { // broken: each man leaves the line in his own time and goes back in a loose crowd, stragglers trailing
+          const mine = clamp(rt * 1.7 - HT[j + 13] * .7, 0, 1), side = (HT[j + 17] - .5) * len * .45, behind = HT[j + 21] * HT[j + 23] * deep * 2 - deep * .3 + (HT[j + 5] - .5) * 6 * s + (fleeing ? 7 * s * Math.sin(T0 * (.25 + h1 * .3) + g * 6.283) : 0);
+          const cx = x - st.hz * side - st.hx * behind, cz = z + st.hx * side - st.hz * behind; px += (cx - px) * mine; pz += (cz - pz) * mine; yw = fy;
+          if (sp) { const t = HT[j + 17] * 9.99, c = t | 0, e = t - c, A = sp[c], B = sp[c + 1], off = (HT[j + 21] - .5) * (5 + 2 * s); px += (A[0] + (B[0] - A[0]) * e - SEG[c * 3 + 1] * off - px) * form; pz += (A[1] + (B[1] - A[1]) * e + SEG[c * 3] * off - pz) * form; if (form > .3) yw = SEGY[c]; } // on a road the crowd strings out along it
+          if (mine > .15) { yw += (HT[j + 7] - .5) * (fleeing ? .7 : 2.6); own = true; how = 1; if (fleeing) { pose = o.cav ? 4 : g < .45 ? 8 : g < .8 ? 10 : 1; ph = T0 * (o.cav ? 1.9 : 1.3 + h1 * .4) + h1; ph -= Math.floor(ph); } else pose = 0; }
+        } else if (sp) { // along the spine: a line two deep at one end of the change, a column four abreast at the other
+          const tl = per > 1 ? i / (per - 1) : .5, tc = ((i >> 1) + .5) / Math.ceil(per / 2), t = (tl + (tc - tl) * form) * 10, c = Math.min(9, t | 0), e = t - c, A = sp[c], B = sp[c + 1], tx = SEG[c * 3], tz = SEG[c * 3 + 1];
+          const off = -u.sgn * SEG[c * 3 + 2] * back * (1 - form) + (((i & 1) * 2 + r - 1.5) * (o.cav ? 1.5 : .8) * s + (HT[j + 5] - .5) * s * .3) * form, al = (h1 - .5) * gap * .3 - lag * .6 * (st.head ? 1 : -1);
+          px = A[0] + (B[0] - A[0]) * e + tx * al - tz * off; pz = A[1] + (B[1] - A[1]) * e + tz * al + tx * off; q = SEGQ[c];
+        } else if (lag) { px -= hx * lag; pz -= hz * lag; }
+        if (u.pose === 4 && !sp && !own && !o.cav) { const lead = u.how * mv * s * (5 * HT[j + 15] * HT[j + 33] + 1.6 * Math.sin(i * .37 * wideBy + u.seed) - r * .8); px += fx * lead; pz += fz * lead; } // a charge is ragged: the boldest some yards ahead, the line bent
+        if (fine && form < .3 && (s < 2.5 || cw > 0 || own)) { meet(px, pz, j, r, hx, hz, own && fleeing ? 1 : mv, own ? 0 : cw, cover && !own && u.pose !== 4, fx, fz, ax, az, s); px = QX; pz = QZ; lift = QL;
+          if (QP === 15) { pose = o.cav ? pose : 15; how = 1; } else if (QP && (pose === 2 || pose === 0)) { if (pose === 2) pose = QP; else if (foot < 1500) { pose = 3; how = 1; idle = true; } } }
+        let py = Y(px, pz) + lift, lie = 0, up = pose === 3 ? 1.06 : o.cav ? 2.1 : 1.46;
+        if (pose === 2 || pose === 3 || pose === 11) { // Each company of about forty has its own way: a volley together, a fire by file that runs down the company, or every man loading and firing at his own pace.
+          const c = i / 40 | 0, cm = HT[c * 7 + 13 + u.seed % 50], v = T0 / RELOAD * rf + HT[c * 7 + 11] + (cm < .3 ? h1 * .03 : cm < .6 ? (i % 40) * .011 + h1 * .02 : (i % 40) * .0022 + h1 * .42); ph = idle ? .8 : v - Math.floor(v); if (pose === 2 && !o.cav && !r && g < .14) { pose = 3; up = 1.06; }
+          if (pose === 11) { lie = -1.42; up = .34; px -= fx * tall * 1.2; pz -= fz * tall * 1.2; py = Y(px, pz); }
+          if (foeLine) { const age = ph * RELOAD / rf, some = HT[j + 41] < quota; if (age < (some ? 2.5 + 3 * HT[j + 43] : 1.2) && (s < 1.5 || some)) { const f = tall * 1.5; cloud(px + fx * f, py + tall * up, pz + fz * f, s * (s < 1.5 ? .75 : .95), age, some ? 2.5 + 3 * HT[j + 43] : 1.2, fx * s * 2.4, fz * s * 2.4, true, true); } if (age < fresh && owed >= 1 && Math.random() < .5) { owed--; heard('crack', px, pz); } }
+        } else if (pose && !own) { ph = step * (.95 + HT[j + 2] * .1) + h1 + HT[j + 4]; ph -= Math.floor(ph); }
+        // a round has just come down close by: the nearest throw themselves flat for a moment, the others duck
+        if (nh && fine && !o.cav) for (let h = 0; h < nh; h++) { const b = MINE[h] * 5, d = Math.hypot(px - HITS[b], pz - HITS[b + 1]), t = HITS[b + 2]; if (d < 3.6 * s && HITS[b + 4] && t < 3.4) { lie = -1.4 * Math.min(1, t / .25) * (1 - clamp((t - 2.4 - h1 * .6) / .4, 0, 1)); if (lie < -.3) { pose = 12; how = 1; } } else if (d < 11 * s && t < 1.1) { pose = 13; how = Math.min(1, t * 8) * (1 - t / 1.1); } }
+        if (own || lie) { q = spin.setFromAxisAngle(UPV, yw); if (lie) { q.multiply(tip.setFromAxisAngle(XV, lie)); py += tall * .14 * Math.min(1, -lie); } }
+        place1(k, px, py, pz, q, tall, pose, ph, g, how); if (!(i & 7)) { sx += px; sz += pz; sn++; }
+      }
+      // Skirmishers: a thin chain of men well out in front of the line, a few yards apart. Close by, each one takes the nearest tree within a few yards, or whatever fence or wall is there, and kneels behind it.
+      if (st && st.skirm > .05 && !o.guns && !o.cav) { const many = Math.max(4, Math.round(per / 5)); for (let i = 0; i < many; i++) { const j = (i * 7 + 1900) % 2380, w = ((i + .5) / many - .5) * len + (HT[j] - .5) * len / many * .6, ahead = (85 + HT[j + 1] * 35) * st.skirm; let px = x + ax * w + fx * ahead, pz = z + az * w + fz * ahead, pose = u.pose === 2 && HT[j + 2] < .5 ? 3 : u.pose, ph = 0;
+        if (fine) { let bd = 49, bx = 0, bz = 0; if (!going) for (let a = -2; a < 2; a++) for (let b = -2; b < 2; b++) { const tr = terr.trunk.get(Math.floor(px / 4 + a + .5) * 100003 + Math.floor(pz / 4 + b + .5)); if (tr) for (let n = 0; n < tr.length; n += 2) { const d = (tr[n] - px) ** 2 + (tr[n + 1] - pz) ** 2; if (d < bd) { bd = d; bx = tr[n]; bz = tr[n + 1]; } } }
+          if (bd < 49) { px = bx - fx * .85 * s; pz = bz - fz * .85 * s; if (u.pose === 2) pose = 3; } else { meet(px, pz, j, 0, hx, hz, mv, cw, true, fx, fz, ax, az, s); px = QX; pz = QZ; if (QP && QP !== 15 && u.pose === 2) pose = 3; } }
+        if (pose === 2 || pose === 3) { ph = T0 / RELOAD + HT[j + 4]; ph -= Math.floor(ph); if (foeLine && ph * RELOAD < 3.5) cloud(px + fx * s * 1.5, Y(px, pz) + s * (pose === 3 ? 1.06 : 1.46), pz + fz * s * 1.5, s * .8, ph * RELOAD, 3.5, fx * s * 2.4, fz * s * 2.4, true, true); } else if (pose) { ph = step + HT[j] * .5; ph -= Math.floor(ph); } place1(k, px, Y(px, pz), pz, q4, s, pose, ph, HT[j + 3], u.how); } }
+      // The fallen of this step so far, and of the step before. A wounded man is helped to the rear by another, at a slow walk, for some 150 yards.
+      // From far off, where one figure stands for many, fewer lie there, enlarged like the standing ones and set a little behind the line so that they are seen.
+      if (!o.guns && (F || P0)) { const thin = wideBy > 2 ? wideBy / 2 : 1, off = s > 2.5 ? Math.min(s, 14) * 1.1 : 0; for (let pass = 0; pass < 2; pass++) { const E = pass ? F : P0; if (E) for (let q = 0; q < E.length; q += 8) { if (pass && E[q] > kk || (q >> 3) % thin) continue; const age = pass ? (kk - E[q]) * dur + (kk < 1 || calm ? 0 : (now - idle0) / 1000) : 1e4, px = E[q + 1] + E[q + 6] * off * (.4 + ((q >> 3) % 5) * .3), pz = E[q + 2] + E[q + 7] * off * (.4 + ((q >> 3) % 5) * .3), seed = HT[(q * 3 + o.n * 37) % 2300], tall = s * (.94 + seed * .12);
+        if (E[q + 5] && age > 2.5) { const far = (age - 2.5) * 1.1; if (far > 140 || calm) continue; const rx = E[q + 6], rz = E[q + 7], wx = px + rx * far, wz = pz + rz * far; spin.setFromAxisAngle(UPV, Math.atan2(-rx, -rz)); let f = T0 * .62 + seed; f -= Math.floor(f); place1(o.side, wx, Y(wx, wz), wz, spin, tall, 14, f, seed, 1); place1(o.side, wx - rz * .55 * s, Y(wx - rz * .55 * s, wz + rx * .55 * s), wz + rx * .55 * s, spin, s, 8, f, HT[(q + 7) % 2300], 1); continue; }
+        const way = E[q + 4] ? 1 : -1, a = Math.min(1, age / .55); spin.setFromAxisAngle(UPV, Math.atan2(-E[q + 6], -E[q + 7]) + Math.PI + (seed - .5) * 2.2).multiply(tip.setFromAxisAngle(XV, way * 1.5 * a * a)); place1(o.side, px, Y(px, pz) + tall * .13 * a, pz, spin, tall, 12, seed, seed, a); } } }
+      // The color-bearer stands under the flag, with a mounted officer behind. In a charge the colors go out in front.
+      const ahead = u.pose === 4 && !o.cav && !sp ? 4.5 * u.how * mv : 0;
+      if (!o.guns) { const f = step - Math.floor(step), by = (w, b, kind, pose, c) => { const px = x + ax * w * s + fx * b * s, pz = z + az * w * s + fz * b * s; place1(kind, px, Y(px, pz), pz, q4, s, pose, f, c, pose === 9 ? 1 : u.how); }; const go = u.pose === 1 || u.pose === 4 || u.pose === 10; if (o.cav) by(0, 1, k, go ? 5 : 0, .3); else { for (let i = 0; i < u.flags; i++) by(i * 3.1, .72 + ahead, k, go ? 8 : 9, .3); by(-2.2, -4.6, o.side + 'c', 5, .62); } }
+      const ts = clamp(s0, s, 42) * (o.cav ? 4.6 : 3.8), y = Y(x, z); // the colors keep their old size, so that a unit is found at a glance u.flag.children.forEach((f, i) => { const px = x + (ax * i * 3.1 + fx * (1 + ahead)) * s, pz = z + (az * i * 3.1 + fz * (1 + ahead)) * s; f.position.set(px, i ? Y(px, pz) : y, pz); f.scale.set(ts * .75, ts * (i ? .97 : 1), ts * .75); f.rotation.y = -yawView + .35; const c = f.children[1]; c.material = c.userData[+(s > 3.5)]; });
+      Object.assign(u, {x, z, y, top: y + ts * 1.25, s, fx, fz, ax, az, len, side: o.side, cav: o.cav, guns: o.guns, per, pitch, dist, cx: sn ? sx / sn : x, cz: sn ? sz / sn : z, heat: (fleeing ? 5 : 0) + (closing ? 6 : 0) + (going && toward && foot < 800 ? 3 : 0) + (foeLine || o.hot ? 2 : 0) + (going ? 1 : 0) + (foot < 400 ? 1.5 : 0) - (o.guns ? 1 : 0), fire: foeLine || !!o.hot, tg: o.tg || null});
+    }
+  }
+  // September 1864: the prisoners in the courthouse yard, and their guards.
+  if (era && ctx.then() && penned(bt)) { const g = 1 + (ve - 1) * .5, [ox, oz] = era.held.guards[0]; if (Math.hypot(ox - cam.position.x, oz - cam.position.z, cam.position.y - Y(ox, oz)) < 1600) for (const [k, l] of [['p', era.held.prisoners], ['u', era.held.guards]]) l.forEach(([x, z, a], i) => place1(k, x, Y(x, z) + (k === 'u' ? .12 : 0), z, q4.setFromAxisAngle(UPV, a), g * (.94 + HT[i + 9] * .12), 0, 0, HT[i + 3], 0)); }
+  for (const [set, pre] of [[TROOPS, ''], [CLOSE, 'near ']]) for (const k in set) { const m = set[k]; m.count = n[pre + k] || 0; if (m.count) { m.instanceMatrix.needsUpdate = true; if (m.act) m.act.needsUpdate = true; } }
+}
+// A battery: guns in a row with their crews, and behind them the limbers with six-horse teams. On the move each gun is hooked to its limber and the team pulls.
+function battery(o, u, {x, z, ax, az, fx, fz, s, per, pitch, k, T0, sp, lim}) {
+  const near = s < 2.6, right = [Math.cos(u.yaw), -Math.sin(u.yaw)], face = [-Math.sin(u.yaw), -Math.cos(u.yaw)], man = o.side, horse = o.side + 'c', gait = T0 * .95 % 1;
+  for (let i = 0; i < per; i++) {
+    const w = (i - (per - 1) / 2) * pitch + (HT[i] - .5) * .4 * s, since = o.hot && !lim ? beat(u, i, T0) : 99, kick = since < .9 ? Math.sin(Math.PI * (since / .9) ** .4) * .7 : 0;
+    let gx = x + ax * w, gz = z + az * w, yw = u.yaw;
+    // One gun at a time goes off: a flash, a kick and a cloud rolling out of the muzzle.
+    if (since < .3 && s > 3) dot(gx + fx * s * 2.2, Y(gx, gz) + s * 1.3, gz + fz * s * 2.2, s * 4.5, 2, 0); // the flash of a gun, seen from far off
+    if (since < 4.8) { if (since < fresh) heard('boom', gx, gz); for (let j = 0; j < 5; j++) { const f = s * (1.6 + j * .8), px = gx + fx * f, pz = gz + fz * f; cloud(px, Y(px, pz) + s * 1.25, pz, s * (.75 + j * .12), since, 2.2 + 2.5 * HT[i * 5 + j + 70], fx * s * (1 + j), fz * s * (1 + j), false, j < 2); } }
+    if (sp) { const t = (i + .5) / per * 10, c = Math.min(9, t | 0), e = t - c; gx = sp[c][0] + (sp[c + 1][0] - sp[c][0]) * e; gz = sp[c][1] + (sp[c + 1][1] - sp[c][1]) * e; yw = SEGY[c]; right[0] = Math.cos(yw); right[1] = -Math.sin(yw); face[0] = -Math.sin(yw); face[1] = -Math.cos(yw); } // in column of pieces along the road
+    const at = (side, back, kind, deg, pose, phase, chance, how) => { const px = gx + (right[0] * side - face[0] * back) * s, pz = gz + (right[1] * side - face[1] * back) * s; place1(kind, px, Y(px, pz), pz, spin.setFromAxisAngle(UPV, yw + deg * RAD), s, pose, phase, chance, how); };
+    if (lim) { // limber and team in front, the gun trailing muzzle last
+      at(0, near ? 3.6 : 0, k, 180, 0, 0, 0, 1); if (near) at(0, 0, 'limber', 0);
+      for (let p = 0; p < (near ? 3 : 1); p++) for (const e of [-1, 1]) at(e * .55, -(near ? 2.2 : 4) - p * 2.9, horse, 0, e < 0 ? 5 : 6, (gait + HT[i * 6 + p * 2 + (e > 0)]) % 1, HT[i * 6 + p * 2 + e + 3], 1);
+      for (let c = 0; c < 4; c++) at(c % 2 ? 1.7 : -1.7, 1 + c * 1.3, man, 0, 8, (gait + HT[c + i] * .1) % 1, HT[i * 5 + c + 40], 1); continue;
+    }
+    at(0, kick, k, 0, 0, 0, 0, 1);
+    // For about ten seconds after a shot the men swab, load and ram; then they stand clear of the wheels for the next one.
+    const work = !calm && since > .9 && since < 11, ram = work && (since < 5.5 || since > 7);
+    CREW.forEach(([a, b, d], c) => { if (!near && c > 3) return; const seed = HT[i * 6 + c + 60]; let pose = 5, ph = 0, side = a, back = b, deg = d, how = 1;
+      if (c === 0) { if (ram) { pose = 6; ph = since * .55 % 1; } else { side = 1.35; back = -1.1; deg = 0; } }
+      else if (c === 1) { if (work && since > 5.5 && since < 7) pose = 9; else { side = -1.35; back = -1; deg = 0; } }
+      else if (c === 4) { if (work && since > 8 || since === 99) pose = 7; else { side = .9; back = 3; } }
+      else if (c === 5) { if (work && since < 8) { const t = since / 7.1, q = Math.min(1, t); pose = 8; ph = T0 * .95 % 1; back = 7.5 - q * 6; side = -1.7; } else pose = 9; }
+      at(side, back, man, deg, pose, ph, seed, how); });
+    if (near) { at(0, 19.2, 'limber', 0); for (let p = 0; p < 3; p++) for (const e of [-1, 1]) at(e * .55, 17 - p * 2.9, horse, 0, e < 0 ? 5 : 6, 0, HT[i * 6 + p * 2 + e + 3], 0); }
+  }
+}
+function newUnit(id, o, bt) {
+  const flag = new T.Group(), list = colors(o, bt); list.forEach(([kind, stars, far], i) => { const g = new T.Group(), pole = new T.Mesh(poleG, poleM), c = new T.Mesh(kind === 'battle' ? squareG : wideG, bunting(kind, stars)); c.position.y = 1.19; c.userData = [c.material, far && kind !== 'bars' ? bunting(far, far === 'battle' ? 'far' : stars) : c.material]; g.add(pole, c); flag.add(g); }); scene.add(flag);
+  const el = tagEl('unit3', bt.b.units[id][1], COL[o.side]); el.onclick = () => ctx.unitTip(id); let seed = 0; for (let i = 0; i < id.length; i++) seed = (seed * 31 + id.charCodeAt(i)) % 997;
+  return {flag, flags: list.length, el, e: bt.e, sgn: 1, seed, pose: 0, how: 0};
+}
+// Smoke hangs where muskets and guns have just fired, and where shells have burst; thrown earth is brown and a shot in the air is a dark speck.
+const smoke = new T.Points(pg, new T.ShaderMaterial({transparent: true, depthWrite: false, uniforms: {fogC: U.fogC, fogD: U.fogD, lit: U.sunC, amb: U.amb, mist: U.mist, k: {value: 1}},
+  vertexShader: 'attribute vec3 a;varying float o,far,tn;varying vec3 pw;uniform float k;void main(){o=a.y;tn=a.z;pw=position;vec4 m=viewMatrix*vec4(position,1.);far=-m.z;gl_Position=projectionMatrix*m;gl_PointSize=min(420.,a.x*k/max(1.,far));}',
+  fragmentShader: 'uniform vec3 fogC,lit,amb;uniform float fogD;varying float o,far,tn;varying vec3 pw;\n#include <mist_pars>\nvoid main(){vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);if(r>1.)discard;float s=(1.-r)*(1.-r)*o;vec3 c=(amb*.9+lit*.5)*(tn>2.5?vec3(.5,.47,.42):tn>1.5?vec3(.06,.06,.06):tn>.5?vec3(.47,.38,.27):vec3(.86,.86,.84))*(1.-p.y*.12);if(tn>1.5&&tn<2.5)s=r<.6?o:0.;if(o>1.){c=mix(vec3(1.,.55,.15),vec3(1.,.95,.7),1.-r);s=min(1.,s*1.5);}gl_FragColor=vec4(mix(c,fogC,1.-exp(-far*far*fogD*fogD-mistT(pw))),s);\n#include <colorspace_fragment>\n}'})); smoke.frustumCulled = false; scene.add(smoke);
+// Hands a shot to the sound player with its distance and which side it comes from. From the air the delay is shortened.
+const heard = (kind, x, z) => { if (!Sound.on) return; const dx = x - cam.position.x, dz = z - cam.position.z, d = Math.hypot(dx, dz, cam.position.y - Y(x, z)), v = cam.getWorldDirection(v3.set(0, 0, 0)), h = Math.hypot(v.x, v.z) || 1, w = Math.hypot(dx, dz) || 1; lastShot = performance.now(); Sound[kind](mode === 'air' ? d * .55 : d, (dz * v.x - dx * v.z) / h / w, mode === 'air' ? .35 : 1); };
+function smokes() { pg.setDrawRange(0, pn); pg.attributes.position.needsUpdate = pg.attributes.a.needsUpdate = true; smoke.material.uniforms.k.value = canvas.height / (2 * Math.tan(cam.fov * RAD / 2)); if (look) look.dots(PP, PA, pn); }
+// Tufts of grass right around someone standing on the ground, for a sense of size.
+const tuftG = new T.BufferGeometry(); tuftG.setAttribute('position', new T.Float32BufferAttribute([-.02, 0, 0, .02, 0, 0, .05, .3, .05, .06, 0, -.02, .06, 0, .02, .01, .25, .02, -.08, 0, .03, -.045, 0, .05, -.13, .22, .06], 3)); tuftG.setAttribute('normal', new T.Float32BufferAttribute(Array(9).fill([0, 1, 0]).flat(), 3));
+const tuftM = new T.MeshBasicMaterial({side: T.DoubleSide}), TUFT = 9000, tufts = new T.InstancedMesh(tuftG, tuftM, TUFT); tufts.frustumCulled = false; tufts.visible = false; scene.add(tufts); let tuftAt = null;
+function plant() {
+  tufts.visible = mode === 'ground'; if (!tufts.visible) return;
+  const cx = cam.position.x, cz = cam.position.z; if (tuftAt && Math.hypot(tuftAt[0] - cx, tuftAt[1] - cz) < 6 && tuftAt[2] === ve) return; tuftAt = [cx, cz, ve];
+  const survey = ctx.then() && era, g = tight.c.getContext('2d'); tuftM.color.copy(U.grass.value).lerp(U.dry.value, .5); { const c = U.sunC.value.clone().multiplyScalar(U.sun.value.y).add(U.amb.value); tuftM.color.multiply(c).multiplyScalar(1.12); }; let n = 0; const R = 40, st = .8, i0 = Math.floor(cx / st), j0 = Math.floor(cz / st), m = Math.ceil(R / st), b = U.spotBox.value, px = tight.c.width / b.z, x0 = Math.floor((cx - R - b.x) * px), z0 = Math.floor((cz - R - b.y) * px), sz = Math.ceil(2 * R * px), road = g.getImageData(x0, z0, sz, sz).data;
+  for (let j = -m; j <= m; j++) for (let i = -m; i <= m && n < TUFT; i++) {
+    const h = (i0 + i) * 71.3 + (j0 + j) * 13.7, x = (i0 + i + hash(h)) * st, z = (j0 + j + hash(h + 1)) * st, d = Math.hypot(x - cx, z - cz); if (d > R || d < 1.2) continue;
+    if (road[(clamp(Math.floor((z - b.y) * px) - z0, 0, sz - 1) * sz + clamp(Math.floor((x - b.x) * px) - x0, 0, sz - 1)) * 4 + 3] > (survey ? 230 : 40)) continue;
+    if (survey) { const o = (clamp(Math.floor((z - b.y) * px) - z0, 0, sz - 1) * sz + clamp(Math.floor((x - b.x) * px) - x0, 0, sz - 1)) * 4; if (road[o] > road[o + 1] * 1.2) continue; }
+    const s = (.7 + hash(h + 2) * 1.1) * (1 - (d / R) ** 3); q4.setFromAxisAngle(UPV, hash(h + 3) * 6.28); tufts.setMatrixAt(n++, mat4.compose(v3.set(x, Y(x, z) - .03, z), q4, s3.set(s * 1.3, s, s * 1.3)));
+  }
+  tufts.count = n; tufts.instanceMatrix.needsUpdate = true;
+}
+
+// ---- names ----
+function tagEl(cls, text, color) { const b = document.createElement(cls === 'far3' || cls === 'town3' || cls === 'farm3' ? 'span' : 'button'); b.className = 'tag3 ' + cls; b.textContent = text; if (color) b.style.color = color; over.append(b); return b; }
+const HILLS = [['Blue Ridge', 38.9562, -78.0258], ['Blue Ridge', 39.1615, -77.8158], ['Massanutten Mountain', 38.949, -78.335], ['Great North Mountain', 39.0264, -78.5381]].map(([n, a, b]) => ({n, x: X(b), z: Z(a), el: tagEl('far3', n), far: 1}));
+// Forts that were not there yet say so on their labels.
+const LATER = {star: '1863-01', west: '1863-01', milroy: '1862-07'};
+const spots = PLACES.map(p => { const el = tagEl('place3', p.n); el.insertAdjacentHTML('afterbegin', ctx.icon(p.k)); el.onclick = () => ctx.place(p); return {p, x: X(p.at[1]), z: Z(p.at[0]), el}; });
+const shots = Object.entries(PICS).filter(e => e[1].at).map(([k, p]) => { const el = tagEl('place3 pic3', p.n); el.insertAdjacentHTML('afterbegin', ctx.icon('pic')); el.onclick = () => ctx.picture(k); return {k, x: X(p.at[1]), z: Z(p.at[0]), el}; });
+const town = {x: X(-78.1645), z: Z(39.1845), el: tagEl('town3', 'Winchester')}, you = {el: tagEl('place3 you3', '')};
+const pv = new T.Vector3();
+function screen(x, y, z) { pv.set(x, y, z).project(cam); return pv.z < 1 && pv.z > -1 ? {x: (pv.x + 1) / 2 * W, y: (1 - pv.y) / 2 * Hh} : null; }
+function hidden(x, y, z) { // does a hill stand between the camera and this point?
+  const c = cam.position, n = 40; for (let i = 1; i < n; i++) { const t = (i / n) ** 1.5, a = mix(c.x, x, t), b = mix(c.z, z, t); if (Y(a, b) > mix(c.y, y, t) + 1.5) return true; } return false;
+}
+let labelT = 0;
+function labels(force, now) {
+  if (!force && now - labelT < 60) return; labelT = now;
+  const bt = ctx.bt(), mv = bt ? bt.b.ph[bt.i].m : {}, used = [], gnd = mode === 'ground', list = [];
+  const add = (el, x, y, z, pri, show, o = {}) => list.push({el, x, y, z, pri, show, ...o});
+  for (const id in units) { const u = units[id]; add(u.el, u.x, u.top, u.z, id in mv ? 0 : 1, true, {must: id in mv, check: gnd}); }
+  for (const s of spots) { const v = ctx.visible(s.p), d = Math.hypot(s.x - cam.position.x, s.z - cam.position.z, cam.position.y - Y(s.x, s.z)), hot = ctx.hot(s.p); add(s.el, s.x, Y(s.x, s.z) + (gnd ? 8 : 5), s.z, hot ? 2 : 4, v && (hot || d < (s.p.z < 13 ? 14000 : s.p.z < 15 ? 7000 : 3200)), {check: gnd, dot: 1}); }
+  for (const s of shots) add(s.el, s.x, Y(s.x, s.z) + 5, s.z, 3, ctx.pics(), {check: gnd, dot: 1});
+  const pin = ctx.pin(); you.el.textContent = pin ? pin.n : ''; if (pin) { you.x = X(pin.at[1]); you.z = Z(pin.at[0]); add(you.el, you.x, Y(you.x, you.z) + 6, you.z, -1, !(gnd && Math.hypot(you.x - cam.position.x, you.z - cam.position.z) < 80), {must: true, check: gnd}); } else you.el.hidden = true;
+  add(town.el, town.x, Y(town.x, town.z) + (gnd ? 30 : 60), town.z, 2.5, !gnd || Math.hypot(town.x - cam.position.x, town.z - cam.position.z) > 900, {});
+  for (const h of HILLS) add(h.el, h.x, Y(h.x, h.z) + 60, h.z, 5, true, {sky: 1});
+  if (era) { const past_ = ctx.then(), c = cam.position;
+    for (const m of era.marks) { const d = Math.hypot(m.x - c.x, m.z - c.z, c.y - Y(m.x, m.z)); add(m.el, m.x, Y(m.x, m.z) + m.h * (1 + (ve - 1) * .5) + 2, m.z, 4.2, past_ && !(m.twin && ctx.visible(m.twin.p)) && d < (gnd ? 500 : 2200), {check: gnd}); }
+    for (const m of era.farms) { const d = Math.hypot(m.x - c.x, m.z - c.z, c.y - Y(m.x, m.z)); add(m.el, m.x, Y(m.x, m.z) + 14, m.z, 6, past_ && d < (gnd ? 900 : 3000), {check: gnd}); } }
+  list.sort((a, b) => a.pri - b.pri);
+  for (const l of list) {
+    let q = l.show && screen(l.x, l.y, l.z); if (q && (q.x < -60 || q.x > W + 60 || q.y < 0 || q.y > Hh)) q = null;
+    if (!q) { l.el.hidden = true; continue; }
+    const w = l.el._w ||= l.el.textContent.length * 7.8 + (l.dot ? 26 : 8), h = 20; let y = q.y - (l.dot ? 0 : 12), clash = false;
+    for (let k = 0; k < 4; k++) { clash = used.some(r => Math.abs(r.x - q.x) < (r.w + w) / 2 && Math.abs(r.y - y) < h); if (!clash || !l.must) break; y -= h; }
+    if (clash && !l.must) { l.el.hidden = true; continue; }
+    used.push({x: q.x, y, w}); l.el.hidden = false; l.el.style.transform = `translate(${q.x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
+    l.el.classList.toggle('behind', !!(l.check && hidden(l.x, l.y - 3, l.z)));
+  }
+  for (const id in units) units[id].el.classList.toggle('open', bt?.tip === id);
+  const a = ((yawView / RAD) % 360 + 360) % 360; needle.style.transform = `rotate(${-a}deg)`; if (gnd) say.textContent = `Looking ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(a / 45) % 8]}`;
+}
+
+// ---- camera ----
+// In the air the camera circles a point on the ground (aim). On the ground it stands at a spot and looks around.
+// Things that move or come and go by date, one per file in parts/. Each is a function of the scene's tools and may return {tick(dt, now, state)}. A part that must keep moving calls wake() each tick.
+let live = [];
+let mode = 'air', W = 1, Hh = 1, yawView = 0, pitch = 40 * RAD, dist = 6000, dirty = true, on = false, glide = null, touched = false, placing = false;
+const aim = {x: 0, z: 0}, me = {x: 0, z: 0, up: 0}, free = () => ctx.free();
+function place() {
+  if (mode === 'air') {
+    const y = H(aim.x, aim.z) * ve, c = Math.cos(pitch) * dist; cam.position.set(aim.x - Math.sin(yawView) * c, y + Math.sin(pitch) * dist, aim.z + Math.cos(yawView) * c);
+    cam.position.y = Math.max(cam.position.y, H(cam.position.x, cam.position.z) * ve + 25); cam.up.set(0, 1, 0); cam.lookAt(aim.x, y, aim.z);
+  } else { cam.position.set(me.x, H(me.x, me.z) * ve + 2.6 + me.up, me.z); cam.rotation.set(pitch, -yawView, 0, 'YXZ'); }
+  const v = free(), near_ = mode === 'air' ? Math.max(5, dist * .02) : .4; if (cam.near !== near_) cam.near = near_;
+  cam.setViewOffset(W, Hh, -(v.l - v.r) / 2, -(v.t - v.b) / 2, W, Hh); cam.updateMatrixWorld();
+}
+const short = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+function tween(ms, f, then) { glide = {t0: performance.now(), ms: calm ? 1 : ms, f, then}; dirty = true; }
+const ease = k => k < .5 ? 4 * k * k * k : 1 - (2 - 2 * k) ** 3 / 2;
+function toAir(x, z, d, yaw = yawView, tilt = 40 * RAD, ms = 1300, then) {
+  unfollow();
+  const f = {x: aim.x, z: aim.z, d: dist, y: yawView, p: pitch, v: ve}, turn = short(yaw - yawView), hop = Math.min(1.2, Math.hypot(x - f.x, z - f.z) / Math.max(f.d, d) * .25);
+  if (mode === 'ground') { Object.assign(f, {x: me.x + Math.sin(yawView) * 60, z: me.z - Math.cos(yawView) * 60, d: 70, p: 12 * RAD}); Object.assign(aim, f); mode = 'air'; cam.fov = 45; }
+  tween(ms, k => { aim.x = mix(f.x, x, k); aim.z = mix(f.z, z, k); dist = Math.exp(mix(Math.log(f.d), Math.log(d), k)) * (1 + hop * Math.sin(Math.PI * k)); yawView = f.y + turn * k; pitch = mix(f.p, tilt, k); ve = U.ve.value = mix(f.v, 1.8, k); }, then); ui();
+}
+// For the stories: fly to a stop, by way of the air when it is far to walk. pose() reads where the camera is, pose(p) puts it back.
+function visit([lat, lng], v, hour) {
+  stopHour = typeof hour === 'number' ? hour : null; stopDay = ctx.date().slice(0, 10); aimLight(); dirty = true; // a story stop may name its hour
+  const x = X(lng), z = Z(lat), p = mode === 'air' ? aim : me, far_ = Math.hypot(x - p.x, z - p.z), ms = clamp(1500 + far_ * .35, 1500, 3600), az = v.stand ?? 0;
+  if (v.stand == null) toAir(x, z, v.dist || 1500, (v.yaw || 0) * RAD, clamp((v.pitch ?? 38) * RAD, 8 * RAD, 85 * RAD), ms);
+  else if (far_ < 400 && mode === 'ground' || far_ < 60) stand(lat, lng, az, true, v.fov); else toAir(x, z, 420, az * RAD, 26 * RAD, ms, () => stand(lat, lng, az, true, v.fov));
+}
+const pose = p => { if (!p) return {mode, x: aim.x, z: aim.z, me: {...me}, yaw: yawView, pitch, dist, fov: cam.fov, ve, touched}; glide = null; follow = null; mode = p.mode; aim.x = p.x; aim.z = p.z; Object.assign(me, p.me); yawView = p.yaw; pitch = p.pitch; dist = p.dist; cam.fov = p.fov; ve = U.ve.value = p.ve; touched = p.touched; tuftAt = null; ui(); };
+// Fits a set of [lat, lng] points into the part of the window the card leaves free.
+function frame(pts, near_ = 1500, tilt) {
+  if (!pts.length) return; let a = 1e9, b = -1e9, c = 1e9, d = -1e9; const s = Math.sin(yawView), k = Math.cos(yawView);
+  for (const p of pts) { const x = X(p[1]), z = Z(p[0]), r = x * k + z * s, u = -x * s + z * k; a = Math.min(a, r); b = Math.max(b, r); c = Math.min(c, u); d = Math.max(d, u); }
+  const v = free(), t = Math.tan(22.5 * RAD) * 2, w = Math.max(200, W - v.l - v.r) / Hh, h = Math.max(200, Hh - v.t - v.b) / Hh, r = (a + b) / 2, u = (c + d) / 2;
+  toAir(r * k - u * s, r * s + u * k, clamp(Math.max((b - a) / (t * w), (d - c) * .72 / (t * h)) * (tilt ? 1.12 : 1.22), near_, 16000), yawView, tilt || clamp(pitch, 32 * RAD, 60 * RAD));
+}
+const bearing = (x, z, a, b) => Math.atan2(a - x, -(b - z));
+function stand(lat, lng, az, keep, fov = 52) {
+  unfollow();
+  let x = clamp(X(lng), near.x0 + 80, near.x1 - 80), z = clamp(Z(lat), near.z0 + 80, near.z1 - 80); if (era && ctx.then() && era.clearOf(x, z)[0] !== x) [x, z] = era.street(x, z);
+  const s = fight(), y1 = az != null ? az * RAD : s ? bearing(x, z, s.x, s.z) : bearing(x, z, town.x, town.z);
+  if (mode === 'air') { const f = {x: aim.x, z: aim.z, d: dist, y: yawView, p: pitch, v: ve}, turn = short(y1 - yawView), tx = x + Math.sin(y1) * 30, tz = z - Math.cos(y1) * 30;
+    tween(2100, k => { const q = Math.min(1, k * 1.6); aim.x = mix(f.x, tx, q); aim.z = mix(f.z, tz, q); dist = Math.exp(mix(Math.log(f.d), Math.log(32), k)); yawView = f.y + turn * k; pitch = mix(f.p, 5 * RAD, k); ve = U.ve.value = mix(f.v, 1, k); }, () => { mode = 'ground'; me.x = x; me.z = z; me.up = 0; pitch = .01; yawView = y1; cam.fov = fov; ve = U.ve.value = 1; touched = !!keep; ui(); });
+  } else { const f = {x: me.x, z: me.z, y: yawView, o: cam.fov}, turn = short(y1 - yawView), d = Math.hypot(x - f.x, z - f.z); tween(1500, k => { me.x = mix(f.x, x, k); me.z = mix(f.z, z, k); me.up = Math.min(500, d * .12) * Math.sin(Math.PI * k); yawView = f.y + turn * k; cam.fov = mix(f.o, fov, k); pitch = .01 - .25 * Math.sin(Math.PI * k) * Math.min(1, d / 800); }, () => { me.up = 0; touched = !!keep; }); }
+  placing = false; ui();
+}
+// The middle of what is moving in this step, or of the whole field.
+function fight() {
+  const bt = ctx.bt(); if (!bt) return null; const c = mode === 'ground' ? cam.position : null; let ps = Object.values(bt.b.ph[bt.i].m).map(m => [X(m.p[1]), Z(m.p[0])]); if (!ps.length) return null;
+  if (c) { ps = ps.map(p => [...p, Math.hypot(p[0] - c.x, p[1] - c.z)]).sort((a, b) => a[2] - b[2]); ps = ps.filter(p => p[2] < ps[0][2] * 1.7 + 400); }
+  return {x: ps.reduce((s, p) => s + p[0], 0) / ps.length, z: ps.reduce((s, p) => s + p[1], 0) / ps.length};
+}
+// Where the fighting of this step is: the units that come within 500 m of an enemy part-way through the step or at its end, and those that move up beside them. Of several separate fights the largest is taken, and the others too when they are close enough to share the picture.
+function fightPts() {
+  const bt = ctx.bt(), M = window.Moves; if (!bt?.plan || !M?.ready) return null; const to = bt.b.at[bt.i], rest = M.rest(bt.b, bt.i), mid = M.at(bt.plan, .5), end = bt.plan.end, ids = Object.keys(to), mv = bt.b.ph[bt.i].m;
+  const P = ids.map(id => { const a = (mid[id] || rest[id])?.p, b = (end[id] || rest[id])?.p || to[id]; return {id, side: bt.b.units[id][0], a: a ? [X(a[1]), Z(a[0])] : null, b: [X(b[1]), Z(b[0])], ang: b[2] * RAD, len: b[3], hot: false, g: -1}; });
+  for (const p of P) for (const q of P) if (p.side !== q.side && (Math.hypot(p.b[0] - q.b[0], p.b[1] - q.b[1]) < 500 || p.a && q.a && Math.hypot(p.a[0] - q.a[0], p.a[1] - q.a[1]) < 500)) p.hot = true;
+  for (const p of P) if (!p.hot && p.id in mv && P.some(q => q.hot && q.g !== -2 && Math.hypot(p.b[0] - q.b[0], p.b[1] - q.b[1]) < 600)) p.g = -2; for (const p of P) if (p.g === -2) { p.hot = true; p.g = -1; }
+  const H_ = P.filter(p => p.hot); if (!H_.length) return null; let n = 0;
+  for (const p of H_) { if (p.g >= 0) continue; p.g = n; const todo = [p]; while (todo.length) { const c = todo.pop(); for (const q of H_) if (q.g < 0 && Math.hypot(c.b[0] - q.b[0], c.b[1] - q.b[1]) < 900) { q.g = n; todo.push(q); } } n++; }
+  const size = g => H_.filter(p => p.g === g).length; let g = 0; for (let i = 1; i < n; i++) if (size(i) > size(g)) g = i;
+  const span = l => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const p of l) { a = Math.min(a, p.b[0]); b = Math.max(b, p.b[0]); c = Math.min(c, p.b[1]); d = Math.max(d, p.b[1]); } return Math.hypot(b - a, d - c); };
+  const main = H_.filter(p => p.g === g), use = n > 1 && span(H_) < Math.max(span(main), 700) * 1.4 ? H_ : main, out = [];
+  for (const p of use) { const c = Math.cos(p.ang) * p.len / 2, s = -Math.sin(p.ang) * p.len / 2; out.push(geo(p.b[0] + c, p.b[1] + s), geo(p.b[0] - c, p.b[1] - s)); if (p.a) out.push(geo(p.a[0], p.a[1])); }
+  return out;
+}
+// Frames the fighting from as near as holds it all. False when no one is engaged in this step.
+function focus() { const p = on && mode === 'air' && !ctx.touring?.() && fightPts(); if (!p) return false; frame(p, 500, 31 * RAD); return true; }
+// ---- following the fighting ----
+// The camera comes down to some 200 m from the unit where most is happening, low and off one flank, and stays with it. It changes its subject no more often than every eight seconds or so, and gives way at once to the user's hand.
+let follow = null, hinted = false;
+function sight(u, a, b) { // how much stands in the way of seeing this unit from that side: woods and rising ground along the line of sight
+  let dx = u.ax * a + u.fx * b, dz = u.az * a + u.fz * b; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; const D = clamp(80 + u.len * .1, 110, 170), y0 = H(u.x, u.z); let bad = 0;
+  for (let i = 1; i <= 10; i++) { const t = i / 10, x = u.x - dx * D * .97 * t, z = u.z - dz * D * .97 * t, y = y0 + 1 + t * D * .2; if (H(x, z) > y - 2) bad += 3; else if (terr && terr.wood(x, z) > .3 && y - H(x, z) < 20) bad += 1; }
+  return [bad, Math.atan2(dx, -dz)];
+}
+function watch(id, pin) {
+  const u = units[id]; if (!u || u.x == null) return false; let best = null;
+  for (const [a, b] of [[.75, .65], [-.75, .65], [0, 1], [.9, .15], [-.9, .15], [.75, -.5], [-.75, -.5]]) { const [bad, yaw] = sight(u, a, b), cost = bad + Math.abs(short(yaw - yawView)) * .25 + (b < .5 ? 1 : 0) + (a ? 0 : .6); if (!best || cost < best.cost) best = {cost, a, b}; }
+  follow = {id, pin: !!pin, t: performance.now(), a: best.a, b: best.b, name: ctx.bt()?.b.units[id]?.[1] || ''}; glide = null; if (mode === 'ground') { aim.x = me.x + Math.sin(yawView) * 60; aim.z = me.z - Math.cos(yawView) * 60; dist = 70; pitch = 12 * RAD; mode = 'air'; cam.fov = 45; }
+  hinted = true; tip3.hidden = true; ui(); return true;
+}
+const heatOf = (id, u) => u.x == null ? -9 : u.heat - (terr && terr.wood(u.x, u.z) > .5 ? 2.5 : 0) - Math.hypot(u.x - aim.x, u.z - aim.z) / 3000;
+function hottest(not) { let best = null, bh = -8; for (const id in units) { if (id === not) continue; const h = heatOf(id, units[id]); if (h > bh) { bh = h; best = id; } } return best; }
+function unfollow() { if (!follow) return; follow = null; ui(); }
+function nextUnit() { // another unit that is engaged: the next one down the list by how much is going on
+  const l = Object.keys(units).filter(id => units[id].x != null).sort((a, b) => heatOf(b, units[b]) - heatOf(a, units[a])), hot = l.filter(id => units[id].heat >= 1.5), from = hot.length > 1 ? hot : l, i = from.indexOf(follow?.id); if (from.length) watch(from[(i + 1) % from.length], true);
+}
+function chase(dt, now) {
+  if (!follow) return; const bt = ctx.bt(); if (!bt || !on) return unfollow();
+  let u = units[follow.id]; const age = now - follow.t;
+  if (!u || u.x == null || !follow.pin && age > 8500) { const b = hottest(); if (b && b !== follow.id && (!u || u.x == null || heatOf(b, units[b]) > heatOf(follow.id, u) + 1.5)) { if (!watch(b)) return; u = units[b]; } else if (!u || u.x == null) return; }
+  let dx = u.ax * follow.a + u.fx * follow.b, dz = u.az * follow.a + u.fz * follow.b; const l = Math.hypot(dx, dz) || 1, D = clamp(80 + u.len * .1, 110, 170), ty = Math.atan2(dx / l, -dz / l), off = -Math.sign(follow.a) * Math.min(u.len * .2, 110), mid = Math.hypot(u.cx - u.x, u.cz - u.z) < 40, tx = mid ? u.x + u.fx * 10 + u.ax * off : u.cx, tz = mid ? u.z + u.fz * 10 + u.az * off : u.cz, r = calm ? 1 : 1 - Math.exp(-dt * 2.6);
+  const ox = aim.x, oz = aim.z, od = dist, oy = yawView, op = pitch; const gap = Math.hypot(tx - aim.x, tz - aim.z), far_ = clamp((gap - 120) / 1500, 0, 1); // going to a unit that is far off, it rises to see the way and comes down as it arrives
+  aim.x += (tx - aim.x) * r; aim.z += (tz - aim.z) * r; dist = Math.exp(mix(Math.log(dist), Math.log(D + far_ * 900), r)); yawView += short(ty - yawView) * r; pitch += ((17 + far_ * 18) * RAD - pitch) * r; if (ve !== 1.8) ve = U.ve.value = Math.abs(ve - 1.8) < .01 ? 1.8 : mix(ve, 1.8, r);
+  if (Math.abs(aim.x - ox) + Math.abs(aim.z - oz) > .02 || Math.abs(dist - od) > .05 || Math.abs(yawView - oy) + Math.abs(pitch - op) > 1e-4) dirty = true;
+}
+function hint() { if (hinted) return; hinted = true; tip3.hidden = false; setTimeout(() => { tip3.hidden = true; }, 14000); }
+// Called at every battle step: set the hour, and move or turn toward the action.
+function step(pts, camera) {
+  aimLight();
+  if (era?.date(ctx.date().slice(0, 10)) && ctx.then()) paintWide();
+  for (const s of spots) if (LATER[s.p.id]) { const t = s.p.n + (ctx.date().slice(0, 7) < LATER[s.p.id] ? `, not built until ${LATER[s.p.id].slice(0, 4)}` : ''); if (s.el.lastChild.data !== t) s.el.lastChild.data = t; }
+  dirty = true; ui(); if (on && ctx.bt() && mode === 'air' && !ctx.touring?.()) hint(); if (!camera || !on) return;
+  if (mode === 'air') { if (!follow && !glide?.then) focus() || frame(pts); } else if (!touched && !glide) { const s = fight(); if (s) { const f = yawView, t = short(bearing(me.x, me.z, s.x, s.z) - f), p = pitch; tween(1100, k => { yawView = f + t * k; pitch = mix(p, .01, k); }); } }
+}
+function pick(cx, cy) { // where on the ground is the mouse?
+  const r = canvas.getBoundingClientRect(); pv.set((cx - r.left) / W * 2 - 1, 1 - (cy - r.top) / Hh * 2, .5).unproject(cam).sub(cam.position).normalize();
+  const c = cam.position, d = pv.clone(); let a = 0, st = mode === 'air' ? dist * .01 : 2;
+  for (let t = st; t < 45000; t += st, st *= 1.015) { const x = c.x + d.x * t, z = c.z + d.z * t; if (c.y + d.y * t < Y(x, z)) { let b = t; for (let i = 0; i < 16; i++) { const m = (a + b) / 2; c.y + d.y * m < Y(c.x + d.x * m, c.z + d.z * m) ? b = m : a = m; } return [c.x + d.x * b, c.z + d.z * b, b]; } a = t; }
+  return null;
+}
+function pickPlace(p) { // a house with a story under the mouse? Uses the ray pick() left in pv, as far as the ground it hit.
+  const c = cam.position, d = pv, far = p ? p[2] : 900, q = d.x * d.x + d.z * d.z; let best = null, bt_ = far;
+  for (const s of spots) {
+    if (!s.p.hit) continue; const m = era && ctx.then() && era.marks.find(m => m.twin === s), x = m ? m.x : s.x, z = m ? m.z : s.z, r = s.p.hit;
+    const t0 = q > 1e-9 ? ((x - c.x) * d.x + (z - c.z) * d.z) / q : 0, e = Math.hypot(c.x + d.x * t0 - x, c.z + d.z * t0 - z); if (e > r) continue;
+    const h = q > 1e-9 ? Math.sqrt((r * r - e * e) / q) : far, a = Math.max(0, t0 - h), b = Math.min(far, t0 + h); if (a > b) continue;
+    if (Math.min(c.y + d.y * a, c.y + d.y * b) < Y(x, z) + (m ? m.h : 9) * (1 + (ve - 1) * .5) + 1 && a < bt_) { best = s.p; bt_ = a; }
+  }
+  return best;
+}
+function pickUnit(cx, cy) {
+  const r = canvas.getBoundingClientRect(), x = cx - r.left, y = cy - r.top; let best = null, bd = 18;
+  for (const id in units) { const u = units[id], e = [-1, 1].map(s => { const a = u.x + u.ax * u.len / 2 * s, b = u.z + u.az * u.len / 2 * s; return screen(a, Y(a, b) + u.s, b); }); if (!e[0] || !e[1]) continue;
+    const dx = e[1].x - e[0].x, dy = e[1].y - e[0].y, k = clamp(((x - e[0].x) * dx + (y - e[0].y) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(e[0].x + dx * k - x, e[0].y + dy * k - y); if (d < bd) { bd = d; best = id; } }
+  return best;
+}
+const keep = () => { aim.x = clamp(aim.x, near.x0 + 1500, near.x1 - 1500); aim.z = clamp(aim.z, near.z0 + 1500, near.z1 - 1500); };
+const zoom = (k, cx, cy) => {
+  unfollow(); glide = null; dirty = true;
+  if (mode === 'ground') { cam.fov = clamp(cam.fov * k, 7, 70); touched = true; return ui(); }
+  const p = cx != null && k < 1 && pick(cx, cy), n = clamp(dist * k, 120, 22000), f = 1 - n / dist; dist = n; if (p) { aim.x += (p[0] - aim.x) * f; aim.z += (p[1] - aim.z) * f; } keep();
+};
+const turn = (a, b = 0) => { unfollow(); glide = null; dirty = true; touched = true; yawView += a; pitch = mode === 'air' ? clamp(pitch + b, 8 * RAD, 85 * RAD) : clamp(pitch + b, -1.2, 1.2); };
+function move(r, f) { // right and forward, in metres
+  unfollow(); glide = null; dirty = true; const s = Math.sin(yawView), c = Math.cos(yawView), o = mode === 'air' ? aim : me; o.x += r * c + f * s; o.z += r * s - f * c;
+  if (o === me) { me.x = clamp(me.x, near.x0 + 80, near.x1 - 80); me.z = clamp(me.z, near.z0 + 80, near.z1 - 80); if (era && ctx.then()) [me.x, me.z] = era.clearOf(me.x, me.z); } else keep();
+}
+const pts = new Map(); let down = null, pinch = 0;
+canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, e); down = {x: e.clientX, y: e.clientY, b: e.button, moved: pts.size > 1}; canvas.focus({preventScroll: true}); };
+canvas.onpointermove = e => {
+  const was = pts.get(e.pointerId); if (!was) return; const dx = e.clientX - was.clientX, dy = e.clientY - was.clientY; pts.set(e.pointerId, e);
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) down.moved = true; if (!down.moved) return;
+  if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); if (pinch) zoom(pinch / d); pinch = d; turn(-dx * .002, 0); return; }
+  if (mode === 'ground') return turn(-dx * cam.fov * RAD / Hh, dy * cam.fov * RAD / Hh);
+  if (down.b === 2 || e.ctrlKey || e.shiftKey) return turn(-dx * .005, dy * .004);
+  const m = dist * 2 * Math.tan(22.5 * RAD) / Hh; move(-dx * m, dy * m / Math.max(.35, Math.sin(pitch)));
+};
+canvas.onpointerup = canvas.onpointercancel = e => {
+  pts.delete(e.pointerId); pinch = 0; if (e.type === 'pointercancel' || !down || down.moved || down.b) return;
+  const p = pick(e.clientX, e.clientY); if (placing) { if (p) stand(...geo(p[0], p[1])); return; }
+  const h = pickPlace(p), u = pickUnit(e.clientX, e.clientY); u ? ctx.unitTip(u) : h ? ctx.place(h) : ctx.click(p && inside(near, p[0], p[1]) ? geo(p[0], p[1]) : null);
+};
+canvas.oncontextmenu = e => e.preventDefault();
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 20 : 1), -160, 160) * .0016), e.clientX, e.clientY); }, {passive: false});
+const held = new Set();
+canvas.onkeydown = e => { const k = e.key.toLowerCase(); if (k === '+' || k === '=') zoom(.8); else if (k === '-') zoom(1.25); else if (/^(arrow|[wasdqe]$)/.test(k) && !e.ctrlKey && !e.metaKey) { held.add(k); e.preventDefault(); } };
+addEventListener('keyup', e => held.delete(e.key.toLowerCase())); canvas.onblur = () => held.clear();
+function keys(dt) {
+  if (!held.size) return; const h = (...k) => k.some(x => held.has(x)) ? 1 : 0, gnd = mode === 'ground', v = (gnd ? 22 : dist * .7) * dt, side = h('arrowright') - h('arrowleft');
+  if (gnd) { move((h('d') - h('a')) * v, (h('arrowup', 'w') - h('arrowdown', 's')) * v); if (side || h('q', 'e')) turn((side + h('e') - h('q')) * 1.1 * dt * cam.fov / 58); }
+  else { move((side + h('d') - h('a')) * v, (h('arrowup', 'w') - h('arrowdown', 's')) * v); if (h('q', 'e')) turn((h('e') - h('q')) * 1.1 * dt); }
+}
+
+// ---- buttons ----
+const pad = document.createElement('div'); pad.id = 'pad3';
+const I = d => `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2">${d}</svg>`;
+pad.innerHTML = `<button data-c="follow" aria-pressed="false" hidden title="Go down beside the unit where most is happening and stay with it">Follow the fighting</button><button data-c="next" hidden title="Follow another unit that is engaged">Next unit</button><button data-c="mode"></button><div><button data-c="l" aria-label="Turn left" title="Turn left">${I('<path d="M5 9a6 6 0 1 1 1 6M5 3v6h6"/>')}</button><button data-c="n" aria-label="Face north" title="Face north"><svg id="needle" width="22" height="22" viewBox="0 0 22 22"><path d="M11 1l5 10H6z" fill="#c8453c"/><path d="M11 21l5-10H6z" fill="currentColor" opacity=".55"/></svg></button><button data-c="r" aria-label="Turn right" title="Turn right">${I('<path d="M15 9a6 6 0 1 0-1 6M15 3v6H9"/>')}</button><button data-c="+" aria-label="Closer" title="Closer">${I('<path d="M10 3v14M3 10h14"/>')}</button><button data-c="-" aria-label="Farther" title="Farther">${I('<path d="M3 10h14"/>')}</button></div>`;
+const say = document.createElement('div'); say.id = 'say3'; const credit = document.createElement('div'); credit.id = 'credit3'; credit.textContent = '© OpenStreetMap contributors, Overture Maps · Terrain: Mapzen, USGS';
+const tip3 = document.createElement('div'); tip3.id = 'tip3'; tip3.hidden = true; tip3.textContent = 'Follow the fighting to see the men up close.';
+box.append(pad, say, credit, tip3); const needle = pad.querySelector('#needle');
+// The new look (trial). Its code is in look.js, look-models.js and post.js, fetched the first time it is switched on. Switched off, nothing of it runs.
+const look3 = document.createElement('div'); look3.id = 'look3'; look3.style.cssText = 'position:absolute;right:12px;top:58px;display:flex;gap:6px;align-items:center'; look3.innerHTML = '<button data-c="look" aria-pressed="false" style="height:34px;padding:0 12px;border:0;border-radius:6px;background:#14191cd0;color:#fff;font-size:13px;font-weight:600;box-shadow:0 2px 8px #0003" title="Try the richer drawing of the battles: shadows, modelled soldiers and guns, smoke. It may run slowly on some computers.">New look (trial)</button>'; box.append(look3);
+const lookKit = () => ({T, gl, scene, cam, canvas, box, look3, U, MIST, sky, rain, sunL, ambL, smoke, tufts, TROOPS, CLOSE, units, H, Y, X, Z, RAD, clamp, mix, hash, HT, GROUND: FRAG, calm, ctx, wake: () => { dirty = true; }, get era() { return era; }, get terr() { return terr; }, get mode() { return mode; }, get dist() { return dist; }, get aim() { return aim; }, get ve() { return ve; }, get light() { return light; }, get month() { return goal.m; }, get clock() { return tbLast; }, get ratio() { return ratio; }, get W() { return W; }, get H2() { return Hh; }});
+function newLook(v, q) {
+  const b = look3.firstChild; b.setAttribute('aria-pressed', !!v); dirty = true;
+  if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  return lookWait.then(() => { if (b.getAttribute('aria-pressed') !== 'true') return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); b.setAttribute('aria-pressed', false); look = null; return false; });
+}
+look3.firstChild.onclick = () => newLook(!look && look3.firstChild.getAttribute('aria-pressed') !== 'true');
+const smooth = (a, b) => { unfollow(); const f = yawView; tween(450, k => { yawView = f + a * k; }); touched = true; };
+pad.onclick = e => { const c = e.target.closest('button')?.dataset.c; if (!c) return;
+  if (c === 'mode') { if (mode === 'ground') { const f = ctx.frame(); f ? frame(f) : toAir(me.x, me.z, 3000, yawView, 34 * RAD, 1500); } else { placing = !placing; ui(); } }
+  if (c === 'l') smooth(-Math.PI / 6); if (c === 'r') smooth(Math.PI / 6); if (c === 'n') smooth(short(-yawView));
+  if (c === 'follow') { if (follow) unfollow(); else { const b = hottest(); if (b) watch(b); } }
+  if (c === 'next') nextUnit();
+  if (c === '+' || c === '-') { unfollow(); const k = c === '+' ? .62 : 1.6, d = dist, f = cam.fov; mode === 'air' ? tween(350, q => { dist = clamp(d * k ** q, 120, 22000); }) : tween(350, q => { cam.fov = clamp(f * k ** q, 7, 70); touched = true; }); } };
+let hintT = 0;
+function ui() {
+  const g = mode === 'ground'; pad.querySelector('[data-c=mode]').textContent = g ? 'Back to the air' : placing ? 'Cancel' : 'Stand on the ground'; canvas.classList.toggle('placing', placing); box.classList.toggle('gnd', g);
+  const fb = pad.querySelector('[data-c=follow]'), nb = pad.querySelector('[data-c=next]'), battle = !!ctx.bt(); if (follow && !battle) follow = null; fb.hidden = !battle; nb.hidden = !follow; fb.setAttribute('aria-pressed', !!follow); if (!battle) tip3.hidden = true;
+  if (placing) say.textContent = 'Click the spot where you want to stand.'; else if (follow) say.textContent = `Following ${follow.name}${follow.name.endsWith('.') ? '' : '.'} Drag the view to take over.`; else if (!g) say.textContent = 'Drag to move. Right-drag to turn. Scroll to zoom.'; ctx.changed?.(); dirty = true;
+}
+
+// ---- drawing ----
+function size() { W = stage.clientWidth; Hh = stage.clientHeight; gl.setPixelRatio(ratio); gl.setSize(W, Hh, false); cam.aspect = W / Hh; RAIN.res.value.set(W * ratio, Hh * ratio); dirty = true; }
+let last = 0, slow = 0, raf = 0, frames = 0, drift_ = 0;
+function draw(now) {
+  raf = on ? requestAnimationFrame(draw) : 0; const real = now - last, dt = Math.min(.1, real / 1000); last = now; keys(dt);
+  chase(dt, now);
+  if (glide) { const g = glide, k = clamp((now - g.t0) / g.ms, 0, 1); g.f(ease(k)); dirty = true; if (k === 1 && glide === g) { glide = null; g.then?.(); } }
+  else if (drift_ && !pts.size && !held.size) { yawView += drift_ * dt; dirty = true; } // a story being played turns the view slowly
+  const run = ctx.bt(), ticking = run && run.hour != null && run.k < 1; if (ticking || run && run.hour != null && run.i === draw.i) { goal.h = run.hour; const w = wxAt(goal.d, goal.h); goal.fog = w.fog; goal.cloud = w.cloud; goal.rain = w.rain; } // the battle clock moves the sun; in steps of a few minutes, so the ground is not relit every frame
+  if (Math.abs(light.h - goal.h) > (ticking ? .06 : .01) || Math.abs(light.fog - goal.fog) + Math.abs(light.cloud - goal.cloud) + Math.abs(light.rain - goal.rain) > .005 || light.d !== goal.d || (light.fog > .01 && wasMode !== mode)) { const k = calm || ticking || light.d !== goal.d ? 1 : Math.min(1, dt * 1.6); light.h += (goal.h - light.h) * k; light.fog += (goal.fog - light.fog) * k; light.cloud += (goal.cloud - light.cloud) * k; light.rain += (goal.rain - light.rain) * k; light.d = goal.d; setLight(); tellSky(); tuftAt = null; dirty = true; }
+  if (light.fog > .01) { const p = mode === 'air' ? aim : me, y = (H(p.x, p.z) + 5) * ve; MIST[1] = MIST[3] && !calm ? MIST[1] + (y - MIST[1]) * Math.min(1, dt * 1.2) : y; MIST[3] = 1; } else MIST[3] = 0;
+  if (rain.visible && !calm) { RAIN.t.value = now / 1000 % 1000; dirty = true; }
+  const bt = ctx.bt(); if (!dirty && !(look && look.live()) && !(bt && !calm) && !marching && !(bt && bt.i !== draw.i) && !Object.keys(units).length === !bt) return;
+  draw.i = bt?.i; const was = dirty; dirty = false; wave.value = calm ? 0 : now / 1000;
+  place(); lod(); paintSpot(); crispen(); if (look) look.begin(dt, now); troops(dt, now); smokes(); plant(); if (era?.group.visible) era.update(cam, mode, Object.values(units), goal.m, light.night, cam.position.y - H(cam.position.x, cam.position.z) * ve); for (const p of live) p.tick?.(dt, now, {mode, ve, light, units: Object.values(units), then: ctx.then(), date: ctx.date().slice(0, 10), bt, calm}); look ? look.render(dt, now) : gl.render(scene, cam); labels(was, now); if (was || marching) ctx.moved(); frames++;
+  if (real > 45 && real < 500) { if (++slow > 25 && ratio > .7) { ratio = Math.max(.7, ratio * .75); slow = 0; size(); look ? look.render(0, now) : gl.render(scene, cam); } } else slow = Math.max(0, slow - 1);
+}
+function open(lat, lng, d) { follow = null; on = true; box.hidden = false; size(); ve = U.ve.value = 1.8; mode = 'air'; cam.fov = 45; pitch = 75 * RAD; yawView = 0; glide = null; placing = false; aim.x = X(lng); aim.z = Z(lat); dist = d; keep(); last = performance.now(); step([], false); Object.assign(light, {h: goal.h, fog: goal.fog, cloud: goal.cloud, rain: goal.rain, d: ''}); ui(); if (!raf) raf = requestAnimationFrame(draw); }
+function close() { on = false; box.hidden = true; cancelAnimationFrame(raf); raf = 0; held.clear(); const p = mode === 'air' ? aim : me; return {at: geo(p.x, p.z), dist: mode === 'air' ? dist : 3000}; }
+addEventListener('resize', () => on && size());
+const pic = src => new Promise((y, n) => { const i = new Image(); i.onload = () => y(i); i.onerror = n; i.src = src; });
+const ready = Promise.all([pic('hills.png'), pic('ridges.png'), ctx.rows]).then(([a, b, r]) => { near = today = readGrid(a, NEAR); far = readGrid(b, FAR); rows = r; buildGround(); setLight(); return loadEra().catch(e => console.warn(e)); }).then(landscape).then(() => { if (/[?&]look=new\b/.test(location.search)) newLook(true, (location.search.match(/[?&]quality=(\w+)/) || [])[1]); });
+return {ready, open, close, visit, pose, frame, stand, step, old, focus, follow: v => v === false ? unfollow() : typeof v === 'string' ? watch(v, true) : watch(hottest()), next: nextUnit, get following() { return follow ? follow.id : null; }, get on() { return on; }, get mode() { return mode; }, get frames() { return frames; }, loud: () => performance.now() - lastShot < 4000,
+  newLook, landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide, drift: r => { drift_ = calm ? 0 : r || 0; },
+  at: (lat, lng) => { const x = X(lng), z = Z(lat); return screen(x, Y(x, z), z); }, behind: id => { const u = units[id];
+    // With a battery, stand a few steps behind one gun and look along the row; with a line of men, stand well back.
+    if (u?.guns) { const n = clamp(Math.floor(u.len / 4.4) + 1, 2, u.guns), w = (n % 2 ? 0 : u.len / (n - 1) / 2) + 5, c = -.6; return [geo(u.x + u.ax * w - u.fx * 8, u.z + u.az * w - u.fz * 8), Math.atan2(u.fx + u.ax * c, -(u.fz + u.az * c)) / RAD]; }
+    return u && [geo(u.x - u.fx * 45, u.z - u.fz * 45), Math.atan2(u.fx, -u.fz) / RAD]; },
+  _: {cam, units, get look() { return look; }, get era() { return era; }, get terr() { return terr; }, crowd: {TROOPS, CLOSE, PP, PA, get dots() { return pn; }, get bursts() { return shells; }}, set: o => { if ('yaw' in o) yawView = o.yaw * RAD; if ('pitch' in o) pitch = o.pitch * RAD; if ('dist' in o) dist = o.dist; if ('fov' in o) cam.fov = o.fov; glide = null; dirty = true; }, H, X, Z, gl}};
+}
