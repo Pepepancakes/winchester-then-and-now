@@ -214,7 +214,7 @@ D.town.forEach(([x, z, a, w, d, st, m, front], i) => {
 const yard = (x, z, r = 0) => inPoly(D.yard, x, z) || r && [[r, 0], [-r, 0], [0, r], [0, -r]].some(o => inPoly(D.yard, x + o[0], z + o[1]));
 const at = (f, s) => { const [x, z, u, v] = D.block; return [x + u * f - v * s, z + v * f + u * s]; }, yawF = Math.atan2(D.block[3], D.block[2]);
 const lots = []; D.town.forEach(([x, z, a, w, d, , m], i) => { const real = i < D.traced; if (real && (m > 4 || w * d < 45)) return; const q = nearest(x, z, D.streets.flatMap(l => l.slice(1).map((p, j) => [...l[j], ...p]).filter(p => Math.abs(p[0] - x) < 90 && Math.abs(p[1] - z) < 90))), L = Math.hypot(x - q[2], z - q[3]) || 1, u = (x - q[2]) / L, v = (z - q[3]) / L; if (L > 60) return; const at = 17 + hash(i + .1) * 12, tx = x + u * at, tz = z + v * at; if (real && L > 15) return; if (!real && hash(i) < .5 && offRoad(tx, tz) > 14 && !yard(tx, tz, 4)) build('barn', tx, tz, a * RAD, 4 + hash(i + .2) * 3, 2.6, 3.6 + hash(i + .3) * 2, i % 5 ? COLS.barn : COLS.brick, i); if (i % 2) lots.push([[x + u * 7 + v * w * .5, z + v * 7 - u * w * .5], [x + u * 38 + v * w * .5, z + v * 38 - u * w * .5]]); });
-const TREE = ['#4d6b34', '#56733a', '#466330', '#5f773b', '#6b7a3c'], trunks = [], tree = (x, z, h, i) => { trunks.push(x, z); return put('tree', 500, x, z, hash(i) * 6.28, h * (.85 + hash(i + 1) * .35), h, h * (.85 + hash(i + 2) * .35), shade(TREE[Math.floor(hash(i + 3) * 5)], i + 4)); };
+const TREE = ['#4d6b34', '#56733a', '#466330', '#5f773b', '#6b7a3c'], trunks = [], BARE = PARTS.map(p => p.bare).filter(Boolean), tree = (x, z, h, i, own) => { if (!own && BARE.some(f => f(x, z))) return; trunks.push(x, z); return put('tree', 500, x, z, hash(i) * 6.28, h * (.85 + hash(i + 1) * .35), h, h * (.85 + hash(i + 2) * .35), shade(TREE[Math.floor(hash(i + 3) * 5)], i + 4)); };
 const LARGE = {h: [11, 5.8, 7], l: [16, 6.2, 11], b: [15, 5, 9.5], c: [14, 4.6, 8.5]}, farms = [];
 const kit = {T, U, H, RAD, clamp, hash, lin, shade, COLS, FRAME, BRICK, put, build, block, low, clearOf, offRoad, nearest, inPoly, tree, at, yawF};
 D.farms.forEach(([n, kind, x, z], i) => {
@@ -348,6 +348,7 @@ function paint(g, b, sx, sz, pikes, boost) {
   for (const s of D.walks) line(s, '#94806b', 18); for (const s of D.alleys) line(s, '#a3906f', 5);
   for (const s of D.streets) line(s, '#b09a76', 11 * boost);
   line(D.lane, '#b09a76', 7.4 * boost);
+  for (const p of PARTS) p.paint?.(g, path, line, boost);
   line(D.rail, '#8d8578', 5 * boost); line(D.rail, '#4b4139', 2 * boost);
 }
 return {group, sets, held, date, street, update, paint, clearOf, farms, marks, trees, mats, solid, offRoad, trunks};

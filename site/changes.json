@@ -6,16 +6,39 @@
       "date": "2026-12-30",
       "about": "Third Battle of Winchester",
       "suggested": "Wilson’s cavalry keeps firing at Ramseur’s line after it has moved away. If it really was still firing, its position on the map is probably wrong.",
-      "status": "checking",
-      "result": "We are checking Wilson’s position, and when he was firing, against the sources."
+      "status": "changed",
+      "result": "Correct. Wilson’s own report (Official Records, vol. 43, part 1, pp. 517–518) says he fought Ramseur from the captured earthwork until 8 a.m. and was then ordered to the left. George Pond’s 1885 history (pp. 157–160) agrees. The map had drawn his later position with his earlier fire. He now holds the earthwork and fires until 8, then moves off and is silent. His place at 9 a.m. is still an estimate, and his afternoon fight with Lomax is not shown. In every battle, units now fire only at an enemy they could see and reach.",
+      "sources": [
+        [
+          "Wilson’s report, Official Records, vol. 43, part 1",
+          "https://archive.org/details/warofrebellion014301rootrich"
+        ]
+      ]
     },
     {
       "date": "2026-12-30",
       "about": "Ruined Lutheran church",
       "suggested": "There was a cemetery around the church during the war, but the map shows open grass.",
-      "status": "accepted",
-      "result": "Correct. The ruin stands inside the old Lutheran cemetery, where the earliest marked grave is from 1777. The graveyards will be added to the 3D view.",
-      "sources": [["Mount Hebron Cemetery, history", "https://mthebroncemetery.org/history"]]
+      "status": "changed",
+      "result": "Correct, and the 3D view now shows it. The ruin stands in its graveyard, beside the German Reformed churchyard, Mount Hebron and the Presbyterian burying ground. The oldest graves are from the 1700s. The outline is fitted from the Army’s 1873 survey. The individual stones, paths, trees and soldiers’ headboards are a reconstruction.",
+      "sources": [
+        [
+          "Mount Hebron Cemetery, history",
+          "https://mthebroncemetery.org/history"
+        ],
+        [
+          "T. K. Cartmell, 1909, pp. 219–222",
+          "https://archive.org/details/shenandoahvalle00cartgoog"
+        ],
+        [
+          "The Army’s 1873 survey",
+          "https://www.loc.gov/item/99446372/"
+        ],
+        [
+          "Winchester National Cemetery",
+          "https://www.cem.va.gov/cems/nchp/winchester.asp"
+        ]
+      ]
     },
     {
       "date": "2026-12-29",
@@ -30,7 +53,12 @@
       "suggested": "No houses stood in front of the courthouse, and it had an iron fence around it.",
       "status": "changed",
       "result": "The yard in front is now open, with an iron fence. James E. Taylor’s 1864 sketch shows the fence, and a prisoner held there in 1862 wrote of the enclosure between the building and the street.",
-      "sources": [["Historical marker at the courthouse", "https://www.hmdb.org/m.asp?m=2659"]]
+      "sources": [
+        [
+          "Historical marker at the courthouse",
+          "https://www.hmdb.org/m.asp?m=2659"
+        ]
+      ]
     }
   ]
 }

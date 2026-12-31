@@ -37,7 +37,7 @@ function thenNow() {
 // The flat version of the 1860s: woods, farms and lesser roads from the Army’s survey.
 let eraIn = null, farms = [];
 function era() {
-  eraIn ||= fetch('era.json?v=b313b04c43').then(r => r.json()).then(d => {
+  eraIn ||= fetch('era.json?v=d440d5e0f3').then(r => r.json()).then(d => {
     const ll = p => p.map(([x, z]) => [39.18 - z / 111132, -78.16 + x / (111320 * Math.cos(39.18 * Math.PI / 180))]), o = {renderer: roadsR, pane: 'roads', interactive: false};
     const box = ([x, z, a, w, h]) => { const c = Math.cos(a * Math.PI / 180) / 2, s = Math.sin(a * Math.PI / 180) / 2; return [ll([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => [x + c * w * i - s * h * j, z + s * w * i + c * h * j]))]; }, inTown = m => [...d.town.slice(0, d.traced), ...d.marks.filter(q => q[0] !== 'ruin').map(q => [...q.slice(2, 8), [0, 1, 4][q[8]]])].filter(t => m === ([0, 6].includes(t[6]) ? 0 : t[6] === 4 ? 2 : 1)).map(box);
     LK.era = L.featureGroup([L.polygon(d.creek.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...['#a0523f', '#b59a5c', '#7d8790'].map((c, m) => L.polygon(inTown(m), {...o, stroke: false, fill: true, fillColor: c, fillOpacity: .8})), L.polygon(d.woods.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#56733a', fillOpacity: .45}), L.polyline(d.roads.filter(r => r[0] === 'r').map(r => ll(r[1])), {...o, color: C.old, weight: 1.4, opacity: .75}), L.polyline([...d.streets, d.lane].map(ll), {...o, color: C.old, weight: 1.8, opacity: .8}), L.polyline(ll(d.rail), {...o, color: '#3b3b3b', weight: 2, dashArray: '6 4'}), L.polyline(d.stone.map(ll), {...o, color: '#3b3b3b', weight: 2.2}), L.polygon(d.ponds.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...d.farms.filter(f => f[1] !== 'n').map(f => L.circleMarker(ll([[f[2], f[3]]])[0], {...o, radius: 2.6, stroke: false, fill: true, fillColor: '#14191c', fillOpacity: .85}))]);
@@ -234,14 +234,14 @@ function utter0(text, {f, narrator} = {}) {
 // Sound: off until asked for, since a browser won’t start it on its own.
 const soundBtn = () => { $('sound').textContent = Sound.on ? 'Turn sound off' : 'Turn sound on'; $('sound').setAttribute('aria-pressed', Sound.on); };
 $('sound').onclick = async () => { try { await Sound.set(!Sound.on); } catch (x) { console.warn(x); } soundBtn(); };
-// The scene the sounds belong to, checked twice a second. On the flat map, guns within reach of an enemy are heard from the middle of the view.
+// The scene the sounds belong to, checked twice a second. On the flat map only the units that have a target are heard (fire.js, the rule the 3D view draws by), from the middle of the view.
 let gunAt = 0; setInterval(() => {
-  if (!Sound.on || document.hidden) return; const g = land?.on, us = bt ? Object.entries(bt.now).map(([id, p]) => ({p, s: bt.b.units[id][0], k: bt.b.units[id][2] || 0, n: bt.b.units[id][3] || 4})) : []; let near = 1e9;
-  for (const a of us) if (a.k !== 2) for (const b of us) if (b.s !== a.s && b.k !== 2) near = Math.min(near, map.distance(a.p.slice(0, 2), b.p.slice(0, 2)));
-  Sound.mood({three: !!g, ground: g && land.mode === 'ground', dark: !!document.querySelector('.night'), fight: g ? land.loud() : near < 750});
+  if (!Sound.on || document.hidden) return; const g = land?.on, sol = bt && !g ? Fire.solve(Fire.from(bt.now, bt.st, bt.b.units)) : {}, us = bt ? Object.entries(bt.now).map(([id, p]) => ({p, s: bt.b.units[id][0], k: bt.b.units[id][2] || 0, n: bt.b.units[id][3] || 4, f: sol[id]?.fire || sol[id]?.sk})) : [];
+  const lines = us.filter(q => q.k !== 2 && q.f);
+  Sound.mood({three: !!g, ground: g && land.mode === 'ground', dark: !!document.querySelector('.night'), fight: g ? land.loud() : lines.length > 0});
   if (g || !bt) return; const c = map.getCenter(), far = 500 * 2 ** Math.max(0, 15.5 - map.getZoom()), hear = p => [far + map.distance(c, p.slice(0, 2)) * .4, Math.max(-1, Math.min(1, (p[1] - c.lng) / (map.getBounds().getEast() - c.lng || 1)))];
-  for (const a of us) if (a.k === 2 && Math.random() < a.n / 42 && us.some(b => b.s !== a.s && map.distance(a.p.slice(0, 2), b.p.slice(0, 2)) < 2600)) { const [d, w] = hear(a.p); setTimeout(() => Sound.boom(d, w, 0), Math.random() * 500); }
-  if (near < 750) { const [a] = us.filter(q => q.k !== 2).sort(() => Math.random() - .5), [d, w] = hear(a.p); for (let i = 0; i < 6; i++) setTimeout(() => Sound.crack(d * .7, w + (Math.random() - .5) * .5, 0), Math.random() * 500); }
+  for (const a of us) if (a.k === 2 && a.f && Math.random() < a.n / 42) { const [d, w] = hear(a.p); setTimeout(() => Sound.boom(d, w, 0), Math.random() * 500); }
+  if (lines.length) { const a = lines[Math.floor(Math.random() * lines.length)], [d, w] = hear(a.p); for (let i = 0; i < 6; i++) setTimeout(() => Sound.crack(d * .7, w + (Math.random() - .5) * .5, 0), Math.random() * 500); }
 }, 500);
 const face3 = f => f ? `<a class="face" href="https://www.loc.gov/item/${FACES[f][1]}/" target="_blank" rel="noopener" title="Library of Congress"><img src="pics/${f}.jpg" width="104" height="130" alt="Portrait of ${esc(FACES[f][0])}">${esc(FACES[f][0])}</a>` : '';
 const noteTip = (m, at) => openTip(at, `<h3>${esc(m.n)}</h3><p>${esc(m.note)}</p>`);
@@ -399,6 +399,7 @@ function setDay(d, move, bare) { // bare: the date alone, without opening what h
     chips(); marks();
   } else if (move) showEvent(ev);
   if (move && ev) flyEvent(ev);
+  for (const p of PLACES) if (p.later) { const em = p.m?.getElement()?.querySelector('em'), t = nameOn(p, new Date(day * DAY).toISOString()); if (em && em.textContent !== t) em.textContent = t; } // a cemetery that was not there yet says so
   if (!bt) land?.step([], false);
 }
 const flyEvent = e => BATTLES[e.id] ? (fly(frame(BATTLES[e.id], bt?.e === e ? bt.i : 0), 15), land?.on && bt?.e === e && land.focus()) : fly([...e.p.map(i => P[i].at), ...(e.a || []).flatMap(a => a[2])]);
@@ -429,7 +430,7 @@ const where = (ll, at) => { const m = ll.distanceTo(at), s = away(m); return s.s
 function showPlace(p) {
   hot = [p.id]; marks(); 
   const es = EVENTS.filter(e => e.p.includes(p.id));
-  card(`${X}<div class="date">${esc(KINDS[p.k])}${p.near ? ', about here' : ''}</div><h2>${esc(p.n)}</h2><p>${esc(p.t)}</p>${placePics(p.id)}${said(v => v.p === p.id)}${standBtn(p.at)}${es.map(goBtn).join('')}${src(p.s)}`);
+  card(`${X}<div class="date">${esc(KINDS[p.k])}${p.near ? ', about here' : ''}</div><h2>${esc(nameOn(p, new Date(day * DAY).toISOString()))}</h2><p>${esc(p.t)}</p>${placePics(p.id)}${said(v => v.p === p.id)}${standBtn(p.at)}${es.map(goBtn).join('')}${src(p.s)}`);
   fly([p.at], Math.max(map.getZoom(), 15));
 }
 const goBtn = (e, more, i) => `<button class="go" data-e="${e.id}"${typeof more === 'string' && i >= 0 ? ` data-i="${i}"` : ''}><b>${esc(e.n)}</b><small>${long(e.t0)}${typeof more === 'string' ? ', ' + more : ''}</small></button>`;
@@ -719,7 +720,7 @@ $('held').onclick = e => { if (e.target.closest('.shut')) then_(); };
 // ---- 3D view ----
 let wait3 = null;
 const standBtn = at => `<button class="to3" data-stand="${at.join()}">Stand here in 3D</button>`;
-const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=b313b04c43'; s.onload = y; s.onerror = n; document.head.append(s); });
+const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=d440d5e0f3'; s.onload = y; s.onerror = n; document.head.append(s); });
 const camera3 = () => { const c = map.getCenter(), v = view(), s = map.getSize(), q = map.containerPointToLatLng([(v.l + s.x - v.r) / 2, (v.t + s.y - v.b) / 2]); return [q.lat, q.lng, 40075016 * Math.cos(c.lat * Math.PI / 180) / 2 ** (map.getZoom() + 8) * s.y / .8284]; };
 // Turns the 3D view on or off. It carries the same place, scale and battle step across.
 async function three(on = !land?.on) {
@@ -769,7 +770,7 @@ tour = window.Tour?.({$, esc, map, calm, num, long, P, PLACES, PICS, SRC, EVENTS
 
 // ---- start ----
 face(); chips(); setDay(day); flyEvent(ev);
-const rowsIn = fetch('map.json?v=b313b04c43').then(r => r.json()).then(rows => {
+const rowsIn = fetch('map.json?v=d440d5e0f3').then(r => r.json()).then(rows => {
   const g = {};
   for (const r of rows) {
     if (r.k in W) (g[r.k] ||= []).push(...r.l);
@@ -784,8 +785,8 @@ const rowsIn = fetch('map.json?v=b313b04c43').then(r => r.json()).then(rows => {
   }
   weights(); labels(); const h = hold(day)[1]; LK.city.setStyle({color: COL[h], fillColor: COL[h]}); return rows;
 }).catch(() => []);
-fetch('addresses.csv?v=b313b04c43').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
-const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0); dem = {w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data}; Moves.height = (x, z) => height(...Moves.LL(x, z)); }; im.src = 'elevation.png';
+fetch('addresses.csv?v=d440d5e0f3').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
+const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0); dem = {w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data}; Moves.height = Fire.height = (x, z) => height(...Moves.LL(x, z)); }; im.src = 'elevation.png';
 marks();
 }
 

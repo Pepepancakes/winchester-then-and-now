@@ -191,7 +191,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=b313b04c43').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=d440d5e0f3').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -517,10 +517,12 @@ const seedOf = id => { let seed = 0; for (let i = 0; i < id.length; i++) seed = 
 const gunW = (len, G, i) => { const per = clamp(Math.floor(len / 4.4) + 1, 2, G); return i < per ? (i - (per - 1) / 2) * Math.max(len, 4.4 * (per - 1)) / Math.max(1, per - 1) : ((i + .5) / G - .5) * len; };
 const shotDelay = (kind, rng, r2) => kind === 4 ? rng / 300 : kind === 1 ? (rng - (18 + 22 * r2)) / FLY + (18 + 22 * r2) / 210 : rng / FLY;
 function fallen(bt, pl, i) {
-  if (pl._fall && (pl._fall._terr || !terr)) return pl._fall; const M = window.Moves, N = 12, rest = M.rest(bt.b, i), ids = Object.keys(bt.b.at[i]), out = pl._fall = {}, S = [], UN = bt.b.units, dur = (pl.dur || 6000) / 1000, t0 = i * 97, shots = new Map(), list = [], bearer = {};
-  for (let m = 0; m <= N; m++) { const a = m < N ? M.at(pl, m / N) : pl.end, row = {}; for (const id of ids) { const st = a[id] || rest[id]; if (st) row[id] = [X(st.p[1]), Z(st.p[0]), st.p[2] * RAD, st.p[3], st.rout || 0, 1, st.moving || st.limber ? 1 : 0]; } S.push(row); }
-  // what each battery is aimed at, at each of those moments: the nearest enemy within range, as when the guns are drawn
-  const guns = ids.filter(id => UN[id][2] === 2 && UN[id][3]), aim = S.map(row => { const o = {}; for (const g of guns) { const a = row[g]; if (!a || a[6]) continue; let bd = 3200, be = null; for (const jd of ids) { const b = row[jd]; if (!b || UN[jd][0] === UN[g][0]) continue; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (d < bd) { bd = d; be = jd; } } if (be && bd > 1 && bd < 2600) (o[be] ||= []).push(g); } return o; });
+  if (pl._fall && (pl._fall._terr || !terr) && pl._fall._fg === Fire.gen) return pl._fall; const M = window.Moves, N = 12, rest = M.rest(bt.b, i), ids = Object.keys(bt.b.at[i]), out = pl._fall = {}, S = [], UN = bt.b.units, dur = (pl.dur || 6000) / 1000, t0 = i * 97, shots = new Map(), list = [], bearer = {};
+  // Who fires at whom at each of those moments is asked of fire.js, the same rule that draws the smoke: FL the units as it sees them, SOL its answer.
+  const FL = [], SOL = [];
+  for (let m = 0; m <= N; m++) { const a = m < N ? M.at(pl, m / N) : pl.end, row = {}, now = {}, sts = {}; for (const id of ids) { const st = a[id] || rest[id]; if (st) { row[id] = [X(st.p[1]), Z(st.p[0]), st.p[2] * RAD, st.p[3], st.rout || 0, 1, st.moving || st.limber ? 1 : 0]; now[id] = st.p; sts[id] = st; } } S.push(row); const l = Fire.from(now, sts, UN); FL.push(Object.fromEntries(l.map(u => [u.id, u]))); SOL.push(Fire.solve(l)); }
+  // what each battery is aimed at, at each of those moments: its target, as when the guns are drawn
+  const guns = ids.filter(id => UN[id][2] === 2 && UN[id][3]), aim = S.map((row, m) => { const o = {}; for (const g of guns) { const r = SOL[m][g]; if (row[g] && r && r.fire && row[r.tg]) (o[r.tg] ||= []).push(g); } return o; });
   // A round from battery g for the man at x, z of unit id: which gun and which of its shots comes nearest the moment wanted (or, in the standing fight, any shot of the first half minute), and when it reaches him.
   const round = (g, id, m, x, z, want, salt) => { const a = S[m][g], G = UN[g][3], seed = seedOf(g), c = S[m][id], dC = Math.hypot(c[0] - a[0], c[1] - a[1]);
     const near = clamp(Math.floor(a[3] / 4.4) + 1, 2, G), lx = -(c[1] - a[1]) / (dC || 1), lz = (c[0] - a[0]) / (dC || 1); // the guns that are drawn close by, in a row square to their target
@@ -538,9 +540,11 @@ function fallen(bt, pl, i) {
       if ((want == null ? tc > dur && tc < dur + STANDING + 8 : tc > 0 && tc < dur) && score < bs) { bs = score; best = [tc, 0, (x - ex) / d, (z - ez) / d]; } }
     return best; };
   ids.forEach((id, n) => { const U = UN[id]; if (U[2] === 2 && U[3] || !S[0][id]) return; const cum = [0], fe = [], fd = [], gd = [], cav = U[2] === 1; let tot = 0;
-    for (let m = 0; m <= N; m++) { const a = S[m][id]; let foot = 1e9, gun = 1e9, tx = 0, tz = 0, who = null; for (const jd of ids) { const V = UN[jd], b = S[m][jd]; if (V[0] === U[0] || !b) continue; const d = Math.hypot(b[0] - a[0], b[1] - a[1]); if (V[2] === 2 && V[3]) gun = Math.min(gun, d); else if (d < foot) { foot = d; tx = b[0] - a[0]; tz = b[1] - a[1]; who = jd; } }
-      a[5] = tx * Math.sin(a[2]) + tz * Math.cos(a[2]) < 0 ? -1 : 1; fe.push(who); fd.push(foot); gd.push(gun); if (m < N) { tot += (foot < 160 ? 1 : foot < 420 ? .55 : 0) * (1 + a[4] * .5) + (gun < 1300 ? .12 : 0); cum.push(tot); } }
-    const many = Math.min(36, Math.round(tot / N * S[0][id][3] * .09)), F = new Float32Array(many * REC), E = S[N][id], endHot = E[4] < .3 && (fd[N] < 420 || gd[N] < 1300 || aim[N][id]), nMove = endHot ? Math.round(many * .45) : many; if (!many) return; out[id] = F; list.push({id, side: U[0], cav, F});
+    // Under fire: from the nearest line that is firing and has this unit before it (who, foot metres off; only its skirmishers if thin), and from the batteries aimed at it. tx, tz: toward the nearest enemy line, which is where its front is if it is not firing itself.
+    for (let m = 0; m <= N; m++) { const a = S[m][id]; let foot = 1e9, gun = 1e9, tx = 0, tz = 0, nd = 1e9, who = null, thin = false; for (const jd of ids) { const V = UN[jd], b = S[m][jd]; if (V[0] === U[0] || !b) continue; const d = Math.hypot(b[0] - a[0], b[1] - a[1]), r = SOL[m][jd]; if (V[2] === 2 && V[3]) { if (r.fire && r.tg === id) gun = Math.min(gun, d); continue; } if (d < nd) { nd = d; tx = b[0] - a[0]; tz = b[1] - a[1]; }
+        if ((r.fire || r.sk) && r.on.includes(id)) { const e = Fire.near(FL[m][jd], FL[m][id])[0]; if (e < foot) { foot = e; who = jd; thin = r.sk; } } }
+      const mine = SOL[m][id]; a[5] = mine.sg || (tx * Math.sin(a[2]) + tz * Math.cos(a[2]) < 0 ? -1 : 1); fe.push(thin ? null : who); fd.push(foot); gd.push(gun); if (m < N) { tot += (!who ? 0 : thin ? .25 : foot < 160 ? 1 : .55) * (1 + a[4] * .5) + (gun < 1e8 ? .12 : 0); cum.push(tot); } }
+    const many = Math.min(36, Math.round(tot / N * S[0][id][3] * .09)), F = new Float32Array(many * REC), E = S[N][id], endHot = E[4] < .3 && (fd[N] < 1e8 || aim[N][id]), nMove = endHot ? Math.round(many * .45) : many; if (!many) return; out[id] = F; list.push({id, side: U[0], cav, F});
     const write = (q, tc, x, z, t, r, sg, ang, ev, mate) => { const o = q * REC, hv = hash(q * 6.1 + n * 2.3 + i * 1.7), hk = hash(q * 9.7 + n * 3.1 + i), cause = ev ? ev[1] : 5, rx = -sg * Math.sin(ang), rz = -sg * Math.cos(ang); let v, kind;
       if (cav) { v = hv < .4 ? 40 : 41; kind = hk < .35 ? 2 : 0; } else { v = cause === 1 ? (hv < .45 ? 27 : hv < .75 ? 20 : 21) : cause === 2 || cause === 3 ? (hv < .55 ? 27 : hv < .8 ? 24 : 25) : cause === 4 ? [20, 21, 24, 25][hv * 4 | 0] : [20, 21, 22, 23, 24, 25, 26][hv * 7 | 0];
         kind = hk < .1 ? 1 : hk < .25 ? 4 : hk < .4 ? 2 : hk < .5 ? 3 : 0; if ((kind === 1 || kind === 4) && cause >= 1 && cause <= 3 || kind === 2 && !ONBACK[v - 20] || kind === 3 && (ONBACK[v - 20] || v === 24)) kind = 0; }
@@ -550,7 +554,7 @@ function fallen(bt, pl, i) {
       const ang = A[2] + short(B[2] - A[2]) * fr, len = A[3] + (B[3] - A[3]) * fr, sg = A[5], gap = cav ? 1.5 : .78; let t = hash(n * 17.3 + q * 5.11 + i), r = hash(n + q * 2.9 + i * 3.3) < .5 ? 0 : 1;
       const at = (t, r, jit) => { const w = (t - .5) * len, bk = r * (cav ? 3.4 : 1.25) + jit * .6; clear(A[0] + (B[0] - A[0]) * fr + Math.cos(ang) * w - sg * Math.sin(ang) * bk, A[1] + (B[1] - A[1]) * fr - Math.sin(ang) * w - sg * Math.cos(ang) * bk); return [QX, QZ]; };
       const flagMan = !moving && q === nMove && !cav && many - nMove > 1; if (flagMan) { t = .5 + .9 / Math.max(1, len); r = 0; }
-      let [x, z] = at(t, r, flagMan ? -1.2 : hash(q + n)), tc = moving ? (m + fr) / N * dur : dur + .5 + STANDING * hash(salt) ** 1.6, ev = null; const bl = aim[m][id], near = fd[m] < 420 && fe[m];
+      let [x, z] = at(t, r, flagMan ? -1.2 : hash(q + n)), tc = moving ? (m + fr) / N * dur : dur + .5 + STANDING * hash(salt) ** 1.6, ev = null; const bl = aim[m][id], near = fe[m];
       if (bl && (!near || h5 < .35)) ev = round(bl[Math.floor(hash(salt * 1.3) * bl.length) % bl.length], id, m, x, z, moving ? tc : null, salt); if (!ev && near) ev = volley(fe[m], m, x, z, moving ? tc : null, salt); if (ev) tc = ev[0];
       // the first to fall in the standing fight of a line of foot carries the colours: they go down with him and the next man takes them up
       if (flagMan) { write(q, tc, x, z, t, 2, sg, ang, ev); F[q * REC + 15] = 1; bearer[id] = tc; q++; continue; }
@@ -558,7 +562,7 @@ function fallen(bt, pl, i) {
       // one round takes more than one man: a solid shot the file behind or in front, a shell or canister the men on either side
       if (ev && ev[1] >= 1) { const more = ev[1] === 1 ? (h5 < .6 ? 1 : 0) : Math.floor(hash(salt * 4.1) * 3); for (let c = 0; c < more && q < many; c++) { const t2 = clamp(t + (ev[1] === 1 ? 0 : (c ? -1 : 1) * (1 + Math.floor(hash(salt + c) * (ev[1] === 4 ? 4 : 2))) * gap / Math.max(gap, len)), 0, 1), r2 = ev[1] === 1 ? 1 - r : hash(salt * 5.3 + c) < .5 ? 0 : 1, [x2, z2] = at(t2, r2, hash(q + n));
         write(q, tc + .04 + .07 * c, x2, z2, t2, r2, sg, ang, ev[1] === 1 ? ev : [tc, ev[1], (x2 - x) || ev[2], (z2 - z) || ev[3]]); if (ev[1] !== 1) { const o = q * REC, l = Math.hypot(F[o + 8], F[o + 9]) || 1; F[o + 8] /= l; F[o + 9] /= l; } q++; } } } });
-  Object.defineProperties(out, {_shots: {value: shots}, _list: {value: list}, _bearer: {value: bearer}, _dur: {value: dur}, _terr: {value: !!terr}});
+  Object.defineProperties(out, {_shots: {value: shots}, _list: {value: list}, _bearer: {value: bearer}, _dur: {value: dur}, _terr: {value: !!terr}, _fg: {value: Fire.gen}});
   return out;
 }
 // Smoke, flashes, thrown earth and shot are all points, placed afresh each frame from how long ago each thing happened on the battle clock: nothing is kept from frame to frame.
@@ -568,7 +572,7 @@ const dot = (x, y, z, size, alpha, tint) => { if (pn >= PUFFS || alpha <= 0) ret
 const cloud = (x, y, z, s, t, l, vx, vz, thin, hot) => { if (t < 0 || t > l) return; const k = t / l, r = 1 - Math.exp(-t * 2.5), h = hot && t < .11; dot(x + t * s * .5 + vx * r, y + t * s * .55, z + vz * r, s * (h ? (thin ? .9 : 2.6) : 3.5 + 9 * k), h ? 2 : (thin ? .68 : .8) * Math.min(1, k * 8) * (1 - k), 0); };
 // Earth thrown up where something strikes: a few brown points that jump and fall back.
 const spurt = (x, y, z, s, t, big) => { if (t < 0 || t > 1.5) return; for (let q = 0; q < 3; q++) { const l = .9 + q * .3, up = (2.2 + q * 1.6) * big; if (t < l) dot(x + (q - 1) * s * .5 * t, y + s * (up * t - 2.2 * big * t * t + .3), z + (1 - q) * s * .4 * t, s * (1.1 + 2.2 * t) * big, .78 * (1 - t / l), 1); } };
-const HITS = new Float32Array(64 * 5), MINE = new Int8Array(12), GONE = new Uint8Array(1500), GC = new Float32Array(1500), CL = new Float32Array(1500), tip = new T.Quaternion(), XV = new T.Vector3(1, 0, 0); let hits = 0, nh = 0, shells = 0, owed = 0, lastShot = -1e9, fresh = 0, tbLast = 0, idle0 = -1, idleKey = null;
+const HITS = new Float32Array(64 * 5), MINE = new Int8Array(12), GONE = new Uint8Array(1500), GC = new Float32Array(1500), CL = new Float32Array(1500), tip = new T.Quaternion(), skq = new T.Quaternion(), XV = new T.Vector3(1, 0, 0); let hits = 0, nh = 0, shells = 0, owed = 0, lastShot = -1e9, fresh = 0, tbLast = 0, idle0 = -1, idleKey = null;
 const hit = (x, z, t, n, kind) => { if (hits < 64 && t >= 0 && t < 3.6) { const o = hits++ * 5; HITS[o] = x; HITS[o + 1] = z; HITS[o + 2] = t; HITS[o + 3] = n; HITS[o + 4] = kind; } };
 // Each gun fires on its own beat of the battle clock. Returns the seconds since its last shot and sets SHOTN to that shot’s number.
 let SHOTN = 0, TNOW = 0, idleFix = null; const beat = (u, i, tb) => { const P = 11 + 7 * HT[i * 3 + u.seed], v = (tb + HT[i * 3 + u.seed + 1] * P) / P; SHOTN = Math.floor(v); return (v - SHOTN) * P; };
@@ -647,8 +651,10 @@ function troops(dt, now) {
   if (bt) {
     const list = Object.entries(bt.now).map(([id, p], n) => ({n, id, p, side: bt.b.units[id][0], cav: bt.b.units[id][2] === 1, guns: bt.b.units[id][2] === 2 && bt.b.units[id][3], x: X(p[1]), z: Z(p[0])}));
     const down = bt.plan && window.Moves?.ready ? fallen(bt, bt.plan, bt.i) : null;
-    // First the guns: what each battery is aimed at, and what its rounds are doing at the other end, so that the men there can be seen to duck.
-    list.forEach(o => { if (!o.guns) return; let gd = 3200, ge = null; for (const e of list) if (e.side !== o.side) { const d = Math.hypot(e.x - o.x, e.z - o.z); if (d < gd) { gd = d; ge = e; } } o.tg = ge; o.td = gd; const st = bt.st?.[o.id], u = units[o.id]; o.hot = !calm && !!ge && gd > 1 && gd < 2600 && !(st && (st.moving || st.limber)); if (o.hot && u) fire(o, ge.n, tb, down && down._shots); });
+    // Who fires at whom: one rule (fire.js) for the smoke, the flashes, the poses, the rounds and the fallen. A unit with no proper target is silent.
+    const sol = Fire.solve(Fire.from(bt.now, bt.st, bt.b.units)), byId = Object.fromEntries(list.map(o => [o.id, o])); for (const o of list) o.r = sol[o.id];
+    // First the guns: what each battery is aimed at, and what its rounds are doing at the other end, so that the men there can be seen to duck. A battery with no target still points at the nearest enemy.
+    list.forEach(o => { if (!o.guns) return; let gd = 3200, ge = null; for (const e of list) if (e.side !== o.side) { const d = Math.hypot(e.x - o.x, e.z - o.z); if (d < gd) { gd = d; ge = e; } } const t = o.r.fire && byId[o.r.tg]; if (t) { ge = t; gd = Math.hypot(t.x - o.x, t.z - o.z); } o.tg = ge; o.td = gd; const u = units[o.id]; o.hot = !calm && !!t && gd > 1; if (o.hot && u) fire(o, ge.n, tb, down && down._shots); });
     for (const o of list) {
       const {id, p, x, z} = o, a = p[2] * RAD, len = p[3], u = units[id] ||= newUnit(id, o, bt); let ax = Math.cos(a), az = -Math.sin(a);
       // What the movement engine (move.js) says of this unit: whether it is moving and which way, how far it is folded into column along its spine, how broken it is, skirmishers out, guns limbered.
@@ -663,9 +669,10 @@ function troops(dt, now) {
       // Face the way they are marching, or else the closest enemy.
       let fx = -az, fz = ax, dir = going ? st.hx * fx + st.hz * fz : 0; // across the line
       let foe = 5000, foot = 5000, toFoe = 0; for (const e of list) if (e.side !== o.side) { const d = Math.hypot(e.x - x, e.z - z); if (!e.guns && d < foot) foot = d; if (d < foe) { foe = d; toFoe = (e.x - x) * fx + (e.z - z) * fz; } }
-      if (Math.abs(dir) < .35 && toFoe) dir = toFoe;
+      if (Math.abs(dir) < .35 && toFoe) dir = toFoe; if (!going && o.r.sg && !o.guns) dir = o.r.sg; // a line that fires fronts its target
       if (dir) u.sgn = Math.sign(dir); fx *= u.sgn; fz *= u.sgn;
-      const yaw = Math.atan2(-fx, -fz); u.yaw ??= yaw; let t = short(yaw - u.yaw); u.yaw += Math.abs(t) < .02 || calm || jump ? t : t * Math.min(1, dt * 5); if (Math.abs(t) > .02) marching = true;
+      // the men of a line that fires turn toward their target, up to 35 degrees off square (the oblique fire of the drill book); the line itself stays as it is recorded
+      let yaw = Math.atan2(-fx, -fz); if (!going && !o.guns && (o.r.fire || o.r.sk) && !calm) yaw += clamp(short(Math.atan2(-o.r.ax, -o.r.az) - yaw), -.61, .61); u.yaw ??= yaw; let t = short(yaw - u.yaw); u.yaw += Math.abs(t) < .02 || calm || jump ? t : t * Math.min(1, dt * 5); if (Math.abs(t) > .02) marching = true;
       const cx = cam.position.x - x, cz = cam.position.z - z, along = clamp(cx * ax + cz * az, -len / 2, len / 2), dist = Math.hypot(cx - ax * along, cz - az * along, cam.position.y - Y(x, z));
       // The figures grow with distance so that they can still be seen, but slowly between about 250 m and 1,200 m, where more of the men are drawn instead, each smaller.
       const s0 = dist * (mode === 'ground' ? .0075 : .0062) * cam.fov / (mode === 'ground' ? 58 : 45), s = clamp(s0 < 1.6 ? s0 : s0 < 7.44 ? 1.6 + (s0 - 1.6) * .6 : Math.min(s0, 5.1 + (s0 - 7.44) * 1.141), 1, 42), wideBy = Math.pow(2, Math.round(Math.log2(s) - .25)), gap = (o.guns ? 4.4 : o.cav ? 1.5 : .78) * wideBy, k = o.side + (o.guns ? 'g' : o.cav ? 'c' : ''), mesh = TROOPS[k], cap = mesh.instanceMatrix.count, per = o.guns ? clamp(Math.floor(len / gap) + 1, 2, o.guns) : Math.min(Math.floor((len / gap) / 2) * 2 + 1, o.cav ? 220 : 700);
@@ -673,7 +680,7 @@ function troops(dt, now) {
       // What they are doing. On the march: at the quick step with the musket on the shoulder; at the double-quick with it at the trail when the hours given for the move make it faster than about four miles an hour, when coming up within half a mile of the enemy, or when rallying; at the charge with the bayonet levelled in the last few hundred yards. A change of pose eases out of the old one and into the new.
       let fast = false, real = 0; if (L && bt.plan.clock && L.S > 50) { const hrs = (L.u1 - L.u0) * (bt.plan.clock[1] - bt.plan.clock[0]); real = hrs > 0 ? L.S / (hrs * 3600) : 0; fast = real > 1.7; }
       const toward = toFoe * u.sgn > 0, closing = going && toward && foot < (o.cav ? 1000 : 350) && form < .3, quick = going && !o.cav && !o.guns && form < .3 && (fast || toward && foot < 800 || L?.mode === 'rally'), ordered = form < .5 && rt < .5;
-      const want = !ordered ? (going && !calm && rt < .5 ? 1 : 0) : calm ? (foot < 750 && !o.guns ? 2 : 0) : going ? (closing ? 4 : o.cav ? (real > 5.5 || L?.mode === 'rally' ? 10 : real > 1.9 || !real && L && L.S > 300 ? 16 : 1) : quick ? 10 : 1) : foot < 750 && !o.guns ? 2 : 0; // cavalry: at the walk, the trot (16) or the gallop (10) by the pace the hours give, and at the charge with sabres out
+      const want = !ordered ? (going && !calm && rt < .5 ? 1 : 0) : calm ? (o.r.fire && !o.guns ? 2 : 0) : going ? (closing ? 4 : o.cav ? (real > 5.5 || L?.mode === 'rally' ? 10 : real > 1.9 || !real && L && L.S > 300 ? 16 : 1) : quick ? 10 : 1) : o.r.fire && !o.guns ? 2 : 0; // cavalry: at the walk, the trot (16) or the gallop (10) by the pace the hours give, and at the charge with sabres out
       // In column each stretch of the spine has its own heading, so the men follow the bends of the road.
       if (sp) { const wq = clamp((form - .25) * 2, 0, 1), hd = st.head ? 1 : -1, f0x = -az, f0z = ax; for (let c = 0; c < 10; c++) { const dx = sp[c + 1][0] - sp[c][0], dz = sp[c + 1][1] - sp[c][1], d = Math.hypot(dx, dz) || 1, tx = dx / d, tz = dz / d; SEG[c * 3] = tx; SEG[c * 3 + 1] = tz; SEG[c * 3 + 2] = -tz * f0x + tx * f0z < 0 ? -1 : 1; SEGY[c] = u.yaw + short(Math.atan2(-tx * hd, -tz * hd) - u.yaw) * wq; SEGQ[c].setFromAxisAngle(UPV, SEGY[c]); } }
       const fleeing = rt > 0 && going && !calm, fy = rt > 0 ? Math.atan2(-st.hx, -st.hz) : 0, deep = rt > 0 ? (30 + len * .2) * (going ? 1 : .5) * clamp(s / 3, 1, 3.5) : 0;
@@ -682,14 +689,15 @@ function troops(dt, now) {
       // The step is counted from the ground the unit has covered on this leg, not from the clock: the legs stop when it stops and quicken when it quickens. cyc is how far one full stride of that gait carries a figure of this size.
       // The battle is played hundreds of times faster than life, so the ground goes by faster than any stride could cover it: the stride is then stretched (never past 1.6 times the gait’s own beat), and only at slow playing speeds or on short moves do the feet match the ground exactly.
       let step = T0 * rate; u.stride = 0; if (going && L && L.S > 1) { const v = L.S / Math.max(.05, (L.u1 - L.u0) * dur); u.stride = Math.max(cyc, v / (rate * 1.6)); u.cyc = cyc; u.gone = st.s; step = st.s / u.stride; }
-      const foeLine = u.pose === 2 && u.how > .9 && !calm, rf = o.cav ? .4 : 1;
+      // foeLine: the line is firing. skFire: only its skirmishers are. mx, mz: the way the muskets point.
+      const foeLine = u.pose === 2 && u.how > .9 && !calm && o.r.fire, skFire = !calm && o.r.sk && rt < .5, rf = o.cav ? .4 : 1, mx = -Math.sin(u.yaw), mz = -Math.cos(u.yaw);
       // Close by, each man is himself: he meets the ground (meet), keeps his own pace and falls a little behind and catches up, and the unit’s fallen leave gaps in the ranks.
       const fine = !!terr && s < 5.1, hx = going ? st.hx : 0, hz = going ? st.hz : 0, cover = !o.cav && !going || cw > 0 && !o.cav, quota = Math.min(1, (s < 1.5 ? 260 : 100) / per), F = down?.[id]; nh = 0; for (let h = 0; h < hits && nh < 12; h++) if (HITS[h * 5 + 3] === o.n) MINE[nh++] = h;
       let gaps = false; if (F && F.length && wideBy === 1 && !o.guns && rt < .2 && form < .3) { GONE.fill(0, 0, per * 2); GC.fill(0, 0, per * 2); for (let q = 0; q < F.length; q += REC) if (F[q] <= tnow && F[q + 4] < 2) { const g = Math.round(F[q + 3] * (per - 1)) + F[q + 4] * per; GONE[g] = 1; GC[g] = sm01(2.5, 7, tnow - F[q]); gaps = true; }
         // the files close up toward the colours: some seconds after a man falls his place is taken and the line is that much shorter at its ends
         if (gaps) { const mid = (per - 1) >> 1; for (let r = 0; r < 2; r++) { let acc = 0; for (let i = mid; i < per; i++) { CL[i + r * per] = acc; acc += GC[i + r * per]; } acc = 0; for (let i = mid; i >= 0; i--) { CL[i + r * per] = -acc; acc += GC[i + r * per]; } } } }
       // From the air the smoke of a line that is firing hangs in front of it as a bank that rolls and thins; close by, each musket makes its own.
-      if (foeLine && s > 1.5 && !o.guns) { const dense = Math.min(1, (s - 1.5) / 1.5), nb = clamp(Math.round(len / (5 * s)), 3, 18), y0 = Y(x, z); for (let b = 0; b < nb; b++) { const h = HT[b * 3 + u.seed], P = 7 + 6 * HT[b * 3 + u.seed + 1], v = T0 / P + h, t = (v - Math.floor(v)) * P, w = ((b + hash(Math.floor(v) * 3.7 + b + u.seed)) / nb - .5) * len, f = s * (2.5 + t * .9), bx = x + ax * w + fx * f, bz = z + az * w + fz * f; dot(bx + t * s * .35, (nb > 6 ? Y(bx, bz) : y0) + s * (1.6 + t * .35), bz, s * (5 + 1.3 * t), .62 * dense * Math.min(1, t * 1.5) * (1 - t / P), 0); if (t < .22) dot(bx, y0 + s * 1.5, bz, s * 2.2, 2, 0); } }
+      if (foeLine && s > 1.5 && !o.guns) { const dense = Math.min(1, (s - 1.5) / 1.5), nb = clamp(Math.round(len / (5 * s)), 3, 18), y0 = Y(x, z); for (let b = 0; b < nb; b++) { const h = HT[b * 3 + u.seed], P = 7 + 6 * HT[b * 3 + u.seed + 1], v = T0 / P + h, t = (v - Math.floor(v)) * P, w = ((b + hash(Math.floor(v) * 3.7 + b + u.seed)) / nb - .5) * len, f = s * (2.5 + t * .9), bx = x + ax * w + mx * f, bz = z + az * w + mz * f; dot(bx + t * s * .35, (nb > 6 ? Y(bx, bz) : y0) + s * (1.6 + t * .35), bz, s * (5 + 1.3 * t), .62 * dense * Math.min(1, t * 1.5) * (1 - t / P), 0); if (t < .22) dot(bx, y0 + s * 1.5, bz, s * 2.2, 2, 0); } }
       let sx = 0, sz = 0, sn = 0; // where the men really are: a column or a broken crowd may be far from the unit's own point
       if (o.guns) battery(o, u, {x, z, ax, az, fx, fz, s, per, pitch, k, T0, sp, lim: st ? st.limber : going}); else
       for (let r = 0; r < 2; r++) for (let i = 0; i < per; i++) {
@@ -716,7 +724,7 @@ function troops(dt, now) {
         if (pose === 2 || pose === 3 || pose === 11) { // Each company of about forty has its own way: a volley together, a fire by file that runs down the company, or every man loading and firing at his own pace.
           const c = i / 40 | 0, cm = HT[c * 7 + 13 + u.seed % 50], v = T0 / RELOAD * rf + HT[c * 7 + 11] + (cm < .3 ? h1 * .03 : cm < .6 ? (i % 40) * .011 + h1 * .02 : (i % 40) * .0022 + h1 * .42); ph = idle ? .8 : v - Math.floor(v); if (pose === 2 && !o.cav && !r && g < .14) { pose = 3; up = 1.06; }
           if (pose === 11) { lie = -1.42; up = .34; px -= fx * tall * 1.2; pz -= fz * tall * 1.2; py = Y(px, pz); }
-          if (foeLine) { const age = ph * RELOAD / rf, some = HT[j + 41] < quota; if (age < (some ? 2.5 + 3 * HT[j + 43] : 1.2) && (s < 1.5 || some)) { const f = tall * 1.5; cloud(px + fx * f, py + tall * up, pz + fz * f, s * (s < 1.5 ? .75 : .95), age, some ? 2.5 + 3 * HT[j + 43] : 1.2, fx * s * 2.4, fz * s * 2.4, true, true); } if (age < fresh && owed >= 1 && Math.random() < .5) { owed--; heard('crack', px, pz); } }
+          if (foeLine) { const age = ph * RELOAD / rf, some = HT[j + 41] < quota; if (age < (some ? 2.5 + 3 * HT[j + 43] : 1.2) && (s < 1.5 || some)) { const f = tall * 1.5; cloud(px + mx * f, py + tall * up, pz + mz * f, s * (s < 1.5 ? .75 : .95), age, some ? 2.5 + 3 * HT[j + 43] : 1.2, mx * s * 2.4, mz * s * 2.4, true, true); } if (age < fresh && owed >= 1 && Math.random() < .5) { owed--; heard('crack', px, pz); } }
         } else if (pose && !own) { ph = step * (.95 + HT[j + 2] * .1) + h1 + HT[j + 4]; ph -= Math.floor(ph); }
         // a round has just come down close by: the nearest throw themselves flat for a moment, the others duck
         if (nh && fine && !o.cav) for (let h = 0; h < nh; h++) { const b = MINE[h] * 5, d = Math.hypot(px - HITS[b], pz - HITS[b + 1]), t = HITS[b + 2]; if (d < 3.6 * s && HITS[b + 4] && t < 3.4) { lie = -1.4 * Math.min(1, t / .25) * (1 - clamp((t - 2.4 - h1 * .6) / .4, 0, 1)); if (lie < -.3) { pose = 12; how = 1; } } else if (d < 11 * s && t < 1.1) { pose = 13; how = Math.min(1, t * 8) * (1 - t / 1.1); } }
@@ -724,10 +732,14 @@ function troops(dt, now) {
         place1(k, px, py, pz, q, tall, pose, ph, g, how); if (!(i & 7)) { sx += px; sz += pz; sn++; }
       }
       // Skirmishers: a thin chain of men well out in front of the line, a few yards apart. Close by, each one takes the nearest tree within a few yards, or whatever fence or wall is there, and kneels behind it.
-      if (st && st.skirm > .05 && !o.guns && !o.cav) { const many = Math.max(4, Math.round(per / 5)); for (let i = 0; i < many; i++) { const j = (i * 7 + 1900) % 2380, w = ((i + .5) / many - .5) * len + (HT[j] - .5) * len / many * .6, ahead = (85 + HT[j + 1] * 35) * st.skirm; let px = x + ax * w + fx * ahead, pz = z + az * w + fz * ahead, pose = u.pose === 2 && HT[j + 2] < .5 ? 3 : u.pose, ph = 0;
-        if (fine) { let bd = 49, bx = 0, bz = 0; if (!going) for (let a = -2; a < 2; a++) for (let b = -2; b < 2; b++) { const tr = terr.trunk.get(Math.floor(px / 4 + a + .5) * 100003 + Math.floor(pz / 4 + b + .5)); if (tr) for (let n = 0; n < tr.length; n += 2) { const d = (tr[n] - px) ** 2 + (tr[n + 1] - pz) ** 2; if (d < bd) { bd = d; bx = tr[n]; bz = tr[n + 1]; } } }
-          if (bd < 49) { px = bx - fx * .85 * s; pz = bz - fz * .85 * s; if (u.pose === 2) pose = 3; } else { meet(px, pz, j, 0, hx, hz, mv, cw, true, fx, fz, ax, az, s); px = QX; pz = QZ; if (QP && QP !== 15 && u.pose === 2) pose = 3; } }
-        if (pose === 2 || pose === 3) { ph = T0 / RELOAD + HT[j + 4]; ph -= Math.floor(ph); if (foeLine && ph * RELOAD < 3.5) cloud(px + fx * s * 1.5, Y(px, pz) + s * (pose === 3 ? 1.06 : 1.46), pz + fz * s * 1.5, s * .8, ph * RELOAD, 3.5, fx * s * 2.4, fz * s * 2.4, true, true); } else if (pose) { ph = step + HT[j] * .5; ph -= Math.floor(ph); } place1(k, px, Y(px, pz), pz, q4, s, pose, ph, HT[j + 3], u.how); } }
+      // The same chain is put out, on the side of the enemy, by any line whose skirmishers alone are firing (fire.js): a halted line with the enemy beyond line range, or a line falling back or passing across his front.
+      if (st && !o.guns && (st.skirm > .05 && !o.cav || skFire)) { const many = Math.max(4, Math.round(per / 5)), out = Math.max(st.skirm, skFire ? 1 : 0), kx = skFire ? -az * o.r.sg : fx, kz = skFire ? ax * o.r.sg : fz, kq = skFire ? skq.setFromAxisAngle(UPV, Math.atan2(-o.r.ax, -o.r.az)) : q4, firing = (u.pose === 2 || skFire) && !going;
+        for (let i = 0; i < many; i++) { const j = (i * 7 + 1900) % 2380, w = ((i + .5) / many - .5) * len + (HT[j] - .5) * len / many * .6, ahead = (85 + HT[j + 1] * 35) * out; let px = x + ax * w + kx * ahead, pz = z + az * w + kz * ahead, pose = firing ? (HT[j + 2] < .5 && !o.cav ? 3 : 2) : u.pose, ph = 0;
+        if (fine && !o.cav) { let bd = 49, bx = 0, bz = 0; if (!going) for (let a = -2; a < 2; a++) for (let b = -2; b < 2; b++) { const tr = terr.trunk.get(Math.floor(px / 4 + a + .5) * 100003 + Math.floor(pz / 4 + b + .5)); if (tr) for (let n = 0; n < tr.length; n += 2) { const d = (tr[n] - px) ** 2 + (tr[n + 1] - pz) ** 2; if (d < bd) { bd = d; bx = tr[n]; bz = tr[n + 1]; } } }
+          if (bd < 49) { px = bx - kx * .85 * s; pz = bz - kz * .85 * s; if (firing) pose = 3; } else { meet(px, pz, j, 0, hx, hz, mv, cw, true, kx, kz, ax, az, s); px = QX; pz = QZ; if (QP && QP !== 15 && firing) pose = 3; } }
+        const shoots = foeLine || skFire, age = ((T0 / RELOAD * rf + HT[j + 4]) % 1) * RELOAD / rf, smx = skFire ? o.r.ax : mx, smz = skFire ? o.r.az : mz;
+        if (shoots && age < 3.5) { cloud(px + smx * s * 1.5, Y(px, pz) + s * (pose === 3 ? 1.06 : o.cav ? 2.1 : 1.46), pz + smz * s * 1.5, s * .8, age, 3.5, smx * s * 2.4, smz * s * 2.4, true, true); if (skFire && age < fresh && owed >= 1 && Math.random() < .5) { owed--; heard('crack', px, pz); } }
+        if (pose === 2 || pose === 3) ph = age * rf / RELOAD; else if (pose) { ph = step + HT[j] * .5; ph -= Math.floor(ph); } place1(k, px, Y(px, pz), pz, kq, s, pose, ph, HT[j + 3], firing ? 1 : u.how); } }
       // The color-bearer stands under the flag, with a mounted officer behind. In a charge the colors go out in front.
       const ahead = u.pose === 4 && !o.cav && !sp ? 4.5 * u.how * mv : 0, bd = down?._bearer[id], ba = bd == null ? -1 : tnow - bd, dip = ba > 0 && ba < 3.6 && !calm ? sm01(0, .7, ba) * (1 - sm01(2, 3.4, ba)) : 0;
       if (!o.guns) { const f = step - Math.floor(step), by = (w, b, kind, pose, c, ph = f) => { let px = x + ax * w * s + fx * b * s, pz = z + az * w * s + fz * b * s; if (fine && s < 2.5) { clear(px, pz); px = QX; pz = QZ; } place1(kind, px, Y(px, pz), pz, q4, s, pose, ph, c, pose === 9 ? 1 : u.how); }; const go = u.pose === 1 || u.pose === 4 || u.pose === 10 || u.pose === 16;
@@ -736,7 +748,7 @@ function troops(dt, now) {
         // dust under hooves and under a column on a dry day, and water thrown up where a line wades a stream
         if (going && !calm && s < 12) { const dry = light.rain < .05 && (o.cav || form > .5 || u.pose === 4), wet = st.wade > 0; if (dry || wet) for (let b = 0; b < 6; b++) { let t = T0 * (wet ? 1.4 : .45) + HT[b * 5 + u.seed]; t -= Math.floor(t); const w = (HT[b * 7 + u.seed + 3] - .5) * (sp ? 6 * s : len), c = sp ? sp[(b * 2) % 11] : null, px = (c ? c[0] : x) + ax * w - hx * (wet ? 0 : 3 + t * 12) * s, pz = (c ? c[1] : z) + az * w - hz * (wet ? 0 : 3 + t * 12) * s; wet ? dot(px, Y(px, pz) + s * (.2 + t * .9), pz, s * (.8 + 1.4 * t), .5 * st.wade * (1 - t), 0) : dot(px, Y(px, pz) + s * (.5 + t * 1.6), pz, s * (3 + 6 * t), (o.cav ? .26 : .16) * Math.min(1, t * 6) * (1 - t), 4); } } }
       const ts = clamp(s0, s, 42) * (o.cav ? 4.6 : 3.8), y = Y(x, z); /* the colors keep their old size, so that a unit is found at a glance */ u.flag.children.forEach((f, i) => { const px = x + (ax * i * 3.1 + fx * (1 + ahead)) * s, pz = z + (az * i * 3.1 + fz * (1 + ahead)) * s; f.position.set(px, i ? Y(px, pz) : y, pz); f.scale.set(ts * .75, ts * (i ? .97 : 1), ts * .75); f.rotation.y = -yawView + .35; f.rotation.z = i ? 0 : -1.25 * dip; const c = f.children[1]; c.material = c.userData[+(s > 3.5)]; });
-      Object.assign(u, {x, z, y, top: y + ts * 1.25, s, fx, fz, ax, az, len, side: o.side, cav: o.cav, guns: o.guns, per, pitch, dist, cx: sn ? sx / sn : x, cz: sn ? sz / sn : z, heat: (fleeing ? 5 : 0) + (closing ? 6 : 0) + (going && toward && foot < 800 ? 3 : 0) + (foeLine || o.hot ? 2 : 0) + (going ? 1 : 0) + (foot < 400 ? 1.5 : 0) - (o.guns ? 1 : 0), fire: foeLine || !!o.hot, tg: o.tg || null});
+      Object.assign(u, {x, z, y, top: y + ts * 1.25, s, fx, fz, ax, az, len, side: o.side, cav: o.cav, guns: o.guns, per, pitch, dist, cx: sn ? sx / sn : x, cz: sn ? sz / sn : z, heat: (fleeing ? 5 : 0) + (closing ? 6 : 0) + (going && toward && foot < 800 ? 3 : 0) + (foeLine || o.hot ? 2 : skFire ? 1 : 0) + (going ? 1 : 0) + (foot < 400 ? 1.5 : 0) - (o.guns ? 1 : 0), fire: foeLine || !!o.hot, sk: skFire, tg: o.tg || (o.r.tg && byId[o.r.tg]) || null});
     }
   }
   if (bt) bodies(bt, tnow, T0);
@@ -949,7 +961,7 @@ function hint() { if (hinted) return; hinted = true; tip3.hidden = false; setTim
 function step(pts, camera) {
   aimLight();
   if (era?.date(ctx.date().slice(0, 10)) && ctx.then()) paintWide();
-  for (const s of spots) if (LATER[s.p.id]) { const t = s.p.n + (ctx.date().slice(0, 7) < LATER[s.p.id] ? `, not built until ${LATER[s.p.id].slice(0, 4)}` : ''); if (s.el.lastChild.data !== t) s.el.lastChild.data = t; }
+  for (const s of spots) if (LATER[s.p.id] || s.p.later) { const t = s.p.later ? nameOn(s.p, ctx.date()) : s.p.n + (ctx.date().slice(0, 7) < LATER[s.p.id] ? `, not built until ${LATER[s.p.id].slice(0, 4)}` : ''); if (s.el.lastChild.data !== t) s.el.lastChild.data = t; }
   dirty = true; ui(); if (on && ctx.bt() && mode === 'air' && !ctx.touring?.()) hint(); if (!camera || !on) return;
   if (mode === 'air') { if (!follow && !glide?.then) focus() || frame(pts); } else if (!touched && !glide) { const s = fight(); if (s) { const f = yawView, t = short(bearing(me.x, me.z, s.x, s.z) - f), p = pitch; tween(1100, k => { yawView = f + t * k; pitch = mix(p, .01, k); }); } }
 }
@@ -1040,7 +1052,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=b313b04c43'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=d440d5e0f3'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
