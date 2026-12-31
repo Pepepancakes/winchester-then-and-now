@@ -6,7 +6,7 @@ Copies only the files the page loads, then makes the few changes the public
 version needs. It stops with an error if the page no longer looks as expected,
 so a change is never skipped silently.
 """
-import re, shutil, sys
+import hashlib, re, shutil, sys
 from pathlib import Path
 
 src, out = Path(sys.argv[1]).resolve(), Path(__file__).resolve().parent.parent / 'docs'
@@ -54,6 +54,19 @@ html = swap(html, '<h2>How this map was made</h2>', '<h2>How this map was made</
 html = swap(html, '</style>', '#proto{border:1.5px solid #fff;border-radius:99px;background:none;color:#fff;font:600 14px/1 "Public Sans",sans-serif;padding:7px 12px;flex:none}#proto:hover{background:#fff3}#protonote{border-left:4px solid #f5c542;padding-left:12px}\n@media(max-width:820px){header{flex-wrap:wrap}#proto{font-size:12px;padding:5px 9px}}\n</style>')
 with (out / 'public.js').open('a', encoding='utf-8') as f:
     f.write("document.getElementById('proto').onclick = () => { const d = document.getElementById('dlg'); d.showModal(); d.scrollTop = 0; };\n")
+
+# Browsers keep files for ten minutes, so a visitor could get a new page with old code. A version made from the
+# code and data goes on every address the page loads them from, so they always change together.
+code_files = sorted(p for p in out.rglob('*') if p.suffix in {'.js', '.css', '.json', '.csv'})
+stamp = '?v=' + hashlib.sha256(html.encode() + b''.join(p.read_bytes() for p in code_files)).hexdigest()[:10]
+html = re.sub(r'(<script src="[^"]+\.js|<link rel="stylesheet" href="leaflet\.css)"', lambda m: m[1] + stamp + '"', html)
+for p in code_files:
+    if p.suffix != '.js' or p.name in ('three.js', 'leaflet.js'):
+        continue
+    t = p.read_text('utf-8')
+    t = re.sub(r"\bs\.src = ([a-z])\b(?!\()", lambda m: f"s.src = {m[1]} + '{stamp}'", t)
+    t = re.sub(r"fetch\('([\w.]+)'\)", lambda m: f"fetch('{m[1]}{stamp}')", t)
+    p.write_text(t, 'utf-8')
 (out / 'index.html').write_text(html, 'utf-8')
 (out / '.nojekyll').touch()
 n = [p for p in out.rglob('*') if p.is_file()]
