@@ -47,6 +47,13 @@ html = swap(html, '<meta name="claude:search"', '<meta name="description"')
 html = swap(html, ', and ask questions about forts, battles and people', '')
 html = html.replace('Type an address or ask a question', 'Type an address, place, battle or name')
 html = swap(html, 'All but one come from the Library of Congress. James E. Taylor’s courthouse sketch is a colored copy supplied for this map, and so are the two photographs of the Pritchard House, which are not wartime.', 'All come from the Library of Congress.')
+
+# The prototype notice: a label that is always in the header, and what it means at the top of the Sources panel.
+html = swap(html, '<h1>Winchester, then and now</h1>', '<h1>Winchester, then and now</h1><button id="proto" title="This map is still being built. Press to read more.">Prototype</button>')
+html = swap(html, '<h2>How this map was made</h2>', '<h2>How this map was made</h2><p id="protonote"><b>This map is a prototype.</b> It is still being built, so expect rough edges, changes and mistakes. Some of what it shows is an estimate or a guess, as explained below. Check the linked sources before relying on any detail.</p>')
+html = swap(html, '</style>', '#proto{border:1.5px solid #fff;border-radius:99px;background:none;color:#fff;font:600 14px/1 "Public Sans",sans-serif;padding:7px 12px;flex:none}#proto:hover{background:#fff3}#protonote{border-left:4px solid #f5c542;padding-left:12px}\n@media(max-width:820px){header{flex-wrap:wrap}#proto{font-size:12px;padding:5px 9px}}\n</style>')
+with (out / 'public.js').open('a', encoding='utf-8') as f:
+    f.write("document.getElementById('proto').onclick = () => { const d = document.getElementById('dlg'); d.showModal(); d.scrollTop = 0; };\n")
 (out / 'index.html').write_text(html, 'utf-8')
 (out / '.nojekyll').touch()
 n = [p for p in out.rglob('*') if p.is_file()]
