@@ -237,9 +237,9 @@ const pmesh = new T.Mesh(pgeo, pmat); pmesh.frustumCulled = false; const pscene 
 const PB = new Float32Array(CAPP * 8), PD = new Float32Array(CAPP), PO = new Uint16Array(CAPP); let pcount = 0; const flashes = [];
 const puff = (x, y, z, size, alpha, tint, seed, softK = 1) => { if (pcount >= CAPP || alpha <= 0.004) return; const o = pcount++ * 8; PB[o] = x; PB[o + 1] = y; PB[o + 2] = z; PB[o + 3] = size; PB[o + 4] = alpha; PB[o + 5] = tint; PB[o + 6] = seed; PB[o + 7] = softK; };
 // What land.js made this frame: [x, y, z], [size, alpha, tint]. A flash is kept as a light for the smoke and the ground around it.
-function dots(PP, PA, n) {
+function dots(PP, PA, n, PS) {
   flashes.length = 0;
-  for (let i = 0; i < n; i++) { const o = i * 3, x = PP[o], y = PP[o + 1], z = PP[o + 2], size = PA[o], al = PA[o + 1], tn = PA[o + 2], seed = hash(i * .731 + Math.round(x * 3.1 + z * 1.7) * .013);
+  for (let i = 0; i < n; i++) { const o = i * 3, x = PP[o], y = PP[o + 1], z = PP[o + 2], size = PA[o], al = PA[o + 1], tn = PA[o + 2], seed = PS && PS[i] >= 0 ? PS[i] : hash(i * .731 + Math.round(x * 3.1 + z * 1.7) * .013);
     if (al > 1) { flashes.push([x, y, z, size]); puff(x, y, z, size * 1.5, al, 0, seed); continue; }
     if (tn > 1.5 && tn < 2.5) { puff(x, y, z, size, al, 2, seed); continue; }
     puff(x, y, z, size * (tn > .5 && tn < 1.5 ? 1.15 : 1.5), al * (tn > .5 && tn < 1.5 ? .95 : .8), tn, seed, size * .1); }
@@ -379,5 +379,5 @@ function off() {
   if (!active) return; active = false; probe = null; unpatch(); unlambert(); scenery.off(); scene.remove(casters); css.remove(); box.classList.remove('newlook'); for (const id in K.units) { const el = K.units[id].el; if (el) { el._bn = 0; el.style.removeProperty('--bn'); } }
   gl.toneMapping = T.NoToneMapping; gl.toneMappingExposure = 1; gl.setRenderTarget(null); gl.info.autoReset = true; K.smoke.visible = true; LU.lkP.value.x = 0; LU.lkSel2.value.z = 0; LU.lkMarkBox.value.w = 0; MK.key = ''; K.wake();
 }
-return {on, off, begin, render, dots, man: (...a) => figures.man(...a), live: () => !K.calm, quality: k => { if (k) setQ(k); return qKey; }, get auto() { return auto; }, get probing() { return !!probe; }, judge, stats, QUAL, _: {LU, figures, scenery, casters, get composer() { return composer; }}};
+return {on, off, begin, render, dots, man: (...a) => figures.man(...a), thing: (...a) => figures.thing(...a), live: () => !K.calm, quality: k => { if (k) setQ(k); return qKey; }, get auto() { return auto; }, get probing() { return !!probe; }, judge, stats, QUAL, _: {LU, figures, scenery, casters, get composer() { return composer; }}};
 };

@@ -37,7 +37,7 @@ function thenNow() {
 // The flat version of the 1860s: woods, farms and lesser roads from the Army’s survey.
 let eraIn = null, farms = [];
 function era() {
-  eraIn ||= fetch('era.json?v=586f70d90b').then(r => r.json()).then(d => {
+  eraIn ||= fetch('era.json?v=ad6a47a147').then(r => r.json()).then(d => {
     const ll = p => p.map(([x, z]) => [39.18 - z / 111132, -78.16 + x / (111320 * Math.cos(39.18 * Math.PI / 180))]), o = {renderer: roadsR, pane: 'roads', interactive: false};
     const box = ([x, z, a, w, h]) => { const c = Math.cos(a * Math.PI / 180) / 2, s = Math.sin(a * Math.PI / 180) / 2; return [ll([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => [x + c * w * i - s * h * j, z + s * w * i + c * h * j]))]; }, inTown = m => [...d.town.slice(0, d.traced), ...d.marks.filter(q => q[0] !== 'ruin').map(q => [...q.slice(2, 8), [0, 1, 4][q[8]]])].filter(t => m === ([0, 6].includes(t[6]) ? 0 : t[6] === 4 ? 2 : 1)).map(box);
     LK.era = L.featureGroup([L.polygon(d.creek.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...['#a0523f', '#b59a5c', '#7d8790'].map((c, m) => L.polygon(inTown(m), {...o, stroke: false, fill: true, fillColor: c, fillOpacity: .8})), L.polygon(d.woods.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#56733a', fillOpacity: .45}), L.polyline(d.roads.filter(r => r[0] === 'r').map(r => ll(r[1])), {...o, color: C.old, weight: 1.4, opacity: .75}), L.polyline([...d.streets, d.lane].map(ll), {...o, color: C.old, weight: 1.8, opacity: .8}), L.polyline(ll(d.rail), {...o, color: '#3b3b3b', weight: 2, dashArray: '6 4'}), L.polyline(d.stone.map(ll), {...o, color: '#3b3b3b', weight: 2.2}), L.polygon(d.ponds.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...d.farms.filter(f => f[1] !== 'n').map(f => L.circleMarker(ll([[f[2], f[3]]])[0], {...o, radius: 2.6, stroke: false, fill: true, fillColor: '#14191c', fillOpacity: .85}))]);
@@ -143,6 +143,7 @@ for (const b of Object.values(BATTLES)) {
   });
 }
 let rate = 1; // playing speed, kept for the whole visit: one of SPEEDS
+let slowX = 0; // slow motion: 0 off, else how many times as fast as life the battle runs: one of SLOW
 let bt = null; // the battle on the map: {b, e, i, now, u, raf, timer, auto, done}
 function clearArmy() {
   if (bt) { cancelAnimationFrame(bt.raf); clearTimeout(bt.timer); map.off('moveend', bt.fly); map.off('zoomend moveend', tags); bt = null; }
@@ -273,7 +274,9 @@ Moves.load();
 function startBattle(e) {
   bt = {b: BATTLES[e.id], e, i: 0, now: {}, st: {}, u: {}, auto: false, fly: () => {},
     // how fast the 3D smoke and gun fire run (land.js reads it): the chosen speed, and nothing while a step is held part-way
-    get pace() { return this.k < 1 && (this.stopped || this.drag) ? 0 : pace(); }};
+    get pace() { return this.k < 1 && (this.stopped || this.drag) ? 0 : pace(); },
+    // slow motion in force: 0, or 20, 5 or 1 times life. Then the 3D view draws by life seconds (life.js) and the troops march as they did in life (move.js).
+    get life() { return slowOn(); }};
   map.on('zoomend moveend', tags);
   document.body.classList.add('battle');
   marks();
@@ -288,19 +291,23 @@ function goStep(i, move = true, camera = true) {
   const b = bt.b, ph = b.ph[i], to = b.at[i], plan = Moves.plan(b, i), rest = Moves.rest(b, i);
   cancelAnimationFrame(bt.raf); clearTimeout(bt.timer); map.off('moveend', bt.fly); bt.live = bt.stopped = bt.drag = false; bt.shown = null;
   closeTip(); hush(); bt.i = i; move &&= !calm; if (!i && move) Sound.roll();
-  bt.plan = plan; bt.k = move ? 0 : 1; bt.hour = plan.clock ? plan.clock[move ? 0 : 1] : null;
+  bt.plan = plan; bt.k = move ? 0 : 1; actNote = ''; bt.hour = plan.clock ? plan.clock[move ? 0 : 1] : null;
   for (const id in bt.u) if (!(id in to)) { const u = bt.u[id]; [u.trail, u.tag, u.sk, ...u.bars].forEach(x => x.remove()); delete bt.u[id]; delete bt.now[id]; delete bt.st[id]; }
   const whole = id => plan.tracks[id] ? plan.tracks[id].flatMap(l => l.full) : [];
   for (const id in to) { put(id, move && plan.first[id] || rest[id]); bt.u[id].trail.setLatLngs(move ? [] : whole(id)); }
   tags(); paintStep(); land?.step(frame(b, i), camera);
   const dur = playing ? 1500 : plan.dur * (bt.slow || 1); bt.dur = dur; // a story being played may stretch the step over its narration
-  const next = () => { if (!bt) return; bt.stopped = false; paintCtl(); if (bt.auto) bt.timer = setTimeout(() => { if (i + 1 < b.ph.length) goStep(i + 1); else { bt.auto = false; bt.done = true; paintStep(); } }, playing ? 900 : Math.max(2500, ph.x.length * 48 - dur / pace()) / Math.max(1, pace())); };
+  const next = () => { if (!bt) return; bt.stopped = false; paintCtl(); if (bt.auto) bt.timer = setTimeout(() => { if (i + 1 < b.ph.length) goStep(i + 1); else { bt.auto = false; bt.done = true; paintStep(); } }, playing ? 900 : slowOn() ? 6000 : Math.max(2500, ph.x.length * 48 - dur / pace()) / Math.max(1, pace())); };
   // Everything at k of the way through the step. Always worked out afresh from the plan, so that going backward is as sound as going forward.
   const show = k => {
-    bt.k = bt.shown = k; const all = k < 1 ? Moves.at(plan, k) : plan.end;
+    bt.k = bt.shown = k; const all = k < 1 ? Moves.at(plan, k, !!slowOn()) : plan.end;
     for (const id in all) if (id in to) { put(id, all[id]); bt.u[id].trail.setLatLngs(k < 1 ? Moves.trail(all[id]) : whole(id)); }
     if (plan.clock) bt.hour = plan.clock[0] + (plan.clock[1] - plan.clock[0]) * k; tick();
   };
+  // Shown again as it stands: slow motion on or off shows the same moment by the other schedule.
+  bt.again = () => { if (bt.k < 1) show(bt.k); };
+  // In slow motion a step opens where something happens, not at its first quiet minute.
+  if (move && slowOn() && bt.hold == null && b.at[i]) { const m = Life.events(b, i)[0]; if (m) { show(leadIn(plan, m)); tellAct(m); } }
   // The step plays at the chosen speed, which may change while it plays. It stands still while it is paused or the handle is held.
   const run = () => {
     if (bt.live) return; bt.live = true; let last = performance.now();
@@ -332,7 +339,9 @@ function paintCtl() {
   const {b, i, plan} = bt, end = i === b.ph.length - 1, c = plan?.clock, held = bt.stopped && bt.k < 1;
   const face = moving() ? HALT + 'Pause' : PLAY + (held ? 'Keep going' : end ? 'Watch again' : i ? 'Keep going' : 'Watch the battle'); if ($('bplay').innerHTML !== face) $('bplay').innerHTML = face;
   $('bprev').disabled = !i; $('bnext').disabled = end;
-  for (const q of $('bspeed').querySelectorAll('button')) q.setAttribute('aria-pressed', +q.dataset.rate === rate);
+  for (const q of $('bspeed').querySelectorAll('button')) q.setAttribute('aria-pressed', !slowX && +q.dataset.rate === rate);
+  for (const q of $('bslow').querySelectorAll('[data-slow]')) q.setAttribute('aria-pressed', +q.dataset.slow === slowX);
+  $('bact').hidden = !slowX; $('actnote').textContent = slowX ? actNote : ''; $('actnote').hidden = !slowX || !actNote;
   $('t0').textContent = c ? Moves.say(c[0]) : ''; $('t1').textContent = c ? Moves.say(c[1]) : '';
   const s = $('seek'); if (!bt.drag) s.value = Math.round(bt.k * 1000); s.setAttribute('aria-valuetext', c ? Moves.say(bt.hour ?? c[1]) : Math.round(bt.k * 100) + ' percent');
   $('pace').textContent = paceText();
@@ -340,6 +349,7 @@ function paintCtl() {
 // How much the step is compressed, in plain words: the father should be able to tell what he is watching.
 function paceText() {
   const pl = bt?.plan; if (!pl) return ''; const sec = pl.dur * (bt.slow || 1) / pace() / 1000, n = v => v >= 10 ? Math.round(v) : Math.round(v * 2) / 2, word = (v, w) => `${v} ${w}${v === 1 ? '' : 's'}`;
+  if (slowOn()) { const x = slowOn(), h = pl.life / 60, span = h >= 90 ? `${n(h / 60)} hours` : `${Math.round(h)} minutes`; return (x === 1 ? 'Life speed: one second is one second.' : `${x} times life: one second here is ${x} seconds of battle.`) + (pl.guess ? ` This step’s hours are not recorded; we allow ${span} for it.` : ` This step covers ${span}.`); }
   if (!pl.clock || pl.clock[1] <= pl.clock[0]) return `This step plays in about ${word(Math.max(1, Math.round(sec)), 'second')}. Its hours are not recorded.`;
   const min = (pl.clock[1] - pl.clock[0]) * 60, per = sec / min, x = 60 / per;
   return `${per >= .75 ? `1 minute of battle every ${n(per) <= 1 ? 'second' : n(per) + ' seconds'}` : `${n(1 / per)} minutes of battle every second`}, about ${x >= 100 ? Math.round(x / 10) * 10 : x >= 20 ? Math.round(x / 5) * 5 : Math.round(x)} times as fast as life.`;
@@ -352,18 +362,44 @@ function paintStep() {
   el.innerHTML = `<div class="clock">${esc(ph.t)}</div>${bt.plan?.clock || bt.plan?.caps.length ? '<div id="tick" aria-hidden="true"></div>' : ''}<h3>${esc(ph.n)}</h3><p>${esc(ph.x)}</p>${Object.entries(PICS).filter(([, p]) => p.b?.[0] === bt.e.id && p.b[1] === i).map(thumb).join('')}${said(v => v.b?.[0] === bt.e.id && v.b[1] === i)}`;
   tick();
 }
+// The hour to the second, for slow motion.
+const sayS = h => Life.say(h);
 // The running clock under the step's own label, with the caption of the in-between moment being passed.
 function tick() {
   const el = $('tick'), pl = bt?.plan; if (!el || !pl) return;
-  const cap = bt.k < 1 ? pl.caps.filter(c => c.u <= bt.k).at(-1) : null, s = bt.k < 1 ? [pl.clock ? Moves.say(bt.hour) : cap?.t, cap?.n].filter(Boolean).join(' · ') : '';
+  if (actNote && bt.k < 1 && Math.abs(bt.k * pl.life - actT) > 120) { actNote = ''; paintCtl(); } // long past, or left by dragging the bar
+  const cap = bt.k < 1 ? pl.caps.filter(c => c.u <= bt.k).at(-1) : null, s = bt.k < 1 ? [pl.clock ? slowOn() ? sayS(bt.hour) : Moves.say(bt.hour) : cap?.t, cap?.n].filter(Boolean).join(' · ') : '';
   if (el.textContent !== s) el.textContent = s;
   const k = $('seek'); if (k && !bt.drag) { const v = String(Math.round(bt.k * 1000)); if (k.value !== v) k.value = v; }
 }
 const SPEEDS = [[.125, '⅛×', 'one eighth'], [.25, '¼×', 'one quarter'], [.5, '½×', 'half'], [1, '1×', 'normal'], [2, '2×', 'double'], [4, '4×', 'four times'], [8, '8×', 'eight times']];
 // The speed in force: the chosen one, except in a story, which sets its own pace.
-const pace = () => tour?.on || playing ? 1 : rate;
-function setRate(r) { rate = r; paintCtl(); }
-const faster = d => { const j = SPEEDS.findIndex(q => q[0] === rate) + d; if (SPEEDS[j]) setRate(SPEEDS[j][0]); };
+const pace = () => tour?.on || playing ? 1 : slowX && bt?.plan ? slowX * bt.plan.dur * (bt.slow || 1) / (bt.plan.life * 1000) : rate;
+function setRate(r) { rate = r; if (slowX) setSlow(0); paintCtl(); }
+// ---- slow motion ----
+// Speeds set against life and not against the step: at the last one a second is a second. See life.js for the clock and move.js for the marching.
+const SLOW = [[0, 'Off', 'Off: the speeds above are used'], [20, '20× life', '20 times as fast as life: one second here is 20 seconds of battle'], [5, '5× life', '5 times as fast as life: one second here is 5 seconds of battle'], [1, 'Life speed', 'Exactly as fast as it was: one second here is one second of battle']];
+const slowOn = () => slowX && !tour?.on && !playing ? slowX : 0; let actNote = '', actT = 0; // what the view was last taken to, and its second of the step
+// How long before a moment the view arrives there, so that it is seen coming: 7 seconds at life speed, time enough for the view to fly there.
+const LEAD = {1: 7, 5: 14, 20: 40}, leadIn = (pl, e) => Math.min(.9999, Math.max(0, (e.t - (LEAD[slowX] || 7)) / pl.life));
+const DOES = {charge: 'about to charge', rush: 'going forward at the double-quick', volley: 'about to fire', cannonade: 'about to fire their guns', march: 'setting off on the march'};
+function tellAct(e) { actT = e.t; const U = bt.b.units, u = U[e.id], pl = bt.plan, h = pl.clock ? Moves.say(pl.clock[0] + (pl.clock[1] - pl.clock[0]) * e.t / pl.life) : ''; actNote = `${h ? 'About ' + h : 'In this step'}: ${u[1]}, ${u[0] === 'u' ? 'Union' : 'Confederate'}, ${e.kind === 'charge' && e.volley ? 'about to fire a volley and charge' : DOES[e.kind]}${e.tg && U[e.tg] ? ', against ' + U[e.tg][1] : ''}. The exact minute is our estimate.`;
+  if (!tour?.on) land?.action(e.id, e.tg); if (!land?.on) { const p = bt.now[e.id]; if (p && !map.getBounds().contains(p.slice(0, 2))) map.panTo(p.slice(0, 2)); } paintCtl(); }
+function setSlow(x) {
+  if (x === slowX) return; const was = !!slowOn(); if (bt && land?.on && (was !== !!x || slowX === 20 || x === 20)) land.dissolve(); slowX = x; if (!bt) return; if (was !== !!slowOn()) bt.again?.();
+  if (slowOn() && bt.k >= 1 && !bt.drag) { const m = Life.main(bt.b, bt.i); if (m) { bt.auto = !calm; bt.seek(leadIn(bt.plan, m)); tellAct(m); } }
+  paintCtl();
+}
+// On to the next moment of this step at which something happens; after the last one, to the first of the next step.
+function nextAct() {
+  if (!bt || !slowOn()) return; const t = bt.k * bt.plan.life, e = bt.k < 1 && Life.events(bt.b, bt.i).find(e => e.t - LEAD[slowX] > t + 1 && e.t > t + LEAD[slowX] + 1); const run = !bt.stopped || bt.k >= 1;
+  if (e) { land?.on && land.dissolve(); if (run && !calm) { bt.auto = true; bt.stopped = false; } bt.seek(leadIn(bt.plan, e)); tellAct(e); }
+  else if (bt.i + 1 < bt.b.ph.length) { stop(); bt.auto = !calm; goStep(bt.i + 1); if (calm) nextAct1(); }
+  else { actNote = 'There is no more action after this moment in the battle.'; paintCtl(); }
+}
+const nextAct1 = () => { const e = Life.events(bt.b, bt.i)[0]; if (e) { bt.seek(leadIn(bt.plan, e)); tellAct(e); } };
+// Slower and faster by the keys run through both rows: below one eighth come 20 times, 5 times and life speed.
+const faster = d => { if (slowX) { const o = [20, 5, 1], j = o.indexOf(slowX) - d; if (j < 0) { setRate(rate); setSlow(0); } else if (o[j]) setSlow(o[j]); return; } if (d < 0 && rate === SPEEDS[0][0]) { setSlow(20); return; } const j = SPEEDS.findIndex(q => q[0] === rate) + d; if (SPEEDS[j]) setRate(SPEEDS[j][0]); };
 // Pause holds the troops where they are, also part-way through a step. Play takes up from there.
 function playPause() {
   if (!bt || !$('step')) return; const last = bt.b.ph.length - 1, on = moving(), held = bt.stopped && bt.k < 1 && !calm; stop();
@@ -413,7 +449,7 @@ function card(html, key = '') { hush(); $('card').innerHTML = html; $('card').da
 function showEvent(e) {
   const mx = e.loss && Math.max(...e.loss);
   const b = BATTLES[e.id];
-  card(`${b ? X.replace('id="x" aria-label="Back to the timeline"', 'id="x" data-leave aria-label="Leave this battle" title="Leave this battle"') : ''}<div class="date">${long(e.t0)}</div><h2>${esc(e.n)}</h2>` + (b ? `<div class="ctl"><button id="bplay"></button><button id="bprev" aria-label="Previous step"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m11 2-6 6 6 6"/></svg></button><button id="bnext" aria-label="Next step"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 2 6 6-6 6"/></svg></button></div><div id="bars"></div><div id="scrub"><span id="t0"></span><input id="seek" type="range" min="0" max="1000" step="1" value="1000" aria-label="Moment within this step" title="Drag to any moment of this step"><span id="t1"></span></div><div id="bspeed" role="group" aria-label="Playing speed"><span>Speed</span>${SPEEDS.map(q => `<button data-rate="${q[0]}" aria-label="${q[2]} speed" title="${q[2][0].toUpperCase() + q[2].slice(1)} speed">${q[1]}</button>`).join('')}</div><p id="pace"></p><div id="step"></div><p class="key"><i></i>Infantry<i class="cav"></i>Cavalry${GUN("#66675a")}Artillery<span>Click a unit to learn about it.</span></p><h3 class="sum">The whole battle</h3>` : '') + `<p>${esc(e.t)}</p>` + said(v => v.e === e.id) + (e.loss ? `<div class="loss"><b>Killed, wounded, captured or missing</b>${['u', 'c'].map((s, i) => `<div>${s === 'u' ? 'Union' : 'Confederate'}<span><i style="background:${COL[s]};width:${e.loss[i] / mx * 65}%"></i>${e.loss[i].toLocaleString('en-US')}</span></div>`).join('')}</div>${e.lossNote ? `<p class="note">${esc(e.lossNote)}</p>` : ''}` : '') + (b ? `<p class="note">${esc(b.note)}</p>` : e.a ? '<p class="note">Arrows are approximate.</p>' : '') + (e.m ? `<button class="go" data-m="${e.m}" ${over?.k === e.m ? 'hidden' : ''}><b>${esc(OLD[e.m].go)}</b></button>` : '') + src(e.s));
+  card(`${b ? X.replace('id="x" aria-label="Back to the timeline"', 'id="x" data-leave aria-label="Leave this battle" title="Leave this battle"') : ''}<div class="date">${long(e.t0)}</div><h2>${esc(e.n)}</h2>` + (b ? `<div class="ctl"><button id="bplay"></button><button id="bprev" aria-label="Previous step"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m11 2-6 6 6 6"/></svg></button><button id="bnext" aria-label="Next step"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 2 6 6-6 6"/></svg></button></div><div id="bars"></div><div id="scrub"><span id="t0"></span><input id="seek" type="range" min="0" max="1000" step="1" value="1000" aria-label="Moment within this step" title="Drag to any moment of this step"><span id="t1"></span></div><div id="bspeed" role="group" aria-label="Playing speed"><span>Speed</span>${SPEEDS.map(q => `<button data-rate="${q[0]}" aria-label="${q[2]} speed" title="${q[2][0].toUpperCase() + q[2].slice(1)} speed">${q[1]}</button>`).join('')}</div><div id="bslow" role="group" aria-label="Slow motion"><span>Slow motion</span>${SLOW.map(q => `<button data-slow="${q[0]}" title="${q[2]}">${q[1]}</button>`).join('')}</div><p id="pace"></p><button id="bact" hidden title="Go to the next moment in this step when a line fires, a battery opens or a charge goes in">Go to the next action</button><p id="actnote" hidden aria-live="polite"></p><div id="step"></div><p class="key"><i></i>Infantry<i class="cav"></i>Cavalry${GUN("#66675a")}Artillery<span>Click a unit to learn about it.</span></p><h3 class="sum">The whole battle</h3>` : '') + `<p>${esc(e.t)}</p>` + said(v => v.e === e.id) + (e.loss ? `<div class="loss"><b>Killed, wounded, captured or missing</b>${['u', 'c'].map((s, i) => `<div>${s === 'u' ? 'Union' : 'Confederate'}<span><i style="background:${COL[s]};width:${e.loss[i] / mx * 65}%"></i>${e.loss[i].toLocaleString('en-US')}</span></div>`).join('')}</div>${e.lossNote ? `<p class="note">${esc(e.lossNote)}</p>` : ''}` : '') + (b ? `<p class="note">${esc(b.note)}</p>` : e.a ? '<p class="note">Arrows are approximate.</p>' : '') + (e.m ? `<button class="go" data-m="${e.m}" ${over?.k === e.m ? 'hidden' : ''}><b>${esc(OLD[e.m].go)}</b></button>` : '') + src(e.s));
   paintStep();
 }
 function showHold(h) {
@@ -473,6 +509,7 @@ $('card').onclick = e => {
   if (bt && $('step')) {
     const last = bt.b.ph.length - 1;
     if (b.dataset.rate) setRate(+b.dataset.rate);
+    if (b.dataset.slow) setSlow(+b.dataset.slow); if (b.id === 'bact') nextAct();
     if (b.id === 'bplay') playPause();
     if (b.id === 'bprev' || b.id === 'bnext') { stop(); goStep(Math.min(last, Math.max(0, bt.i + (b.id === 'bnext' ? 1 : -1))), b.id === 'bnext'); }
     if (b.dataset.step) { stop(); goStep(+b.dataset.step); $('bars').children[bt.i].focus(); }
@@ -535,16 +572,16 @@ t.onchange = () => { if (ev) goEvent(ev); };
 $('card').addEventListener('pointerdown', e => { if (e.target.id === 'seek' && bt) { bt.drag = true; if (playing) stop(); } });
 $('card').addEventListener('input', e => { if (e.target.id === 'seek' && bt?.seek) { if (playing) stop(); bt.seek(e.target.value / 1000); } });
 const drop_ = () => { if (bt?.drag) { bt.drag = false; paintCtl(); } }; addEventListener('pointerup', drop_); addEventListener('pointercancel', drop_); $('card').addEventListener('change', e => { if (e.target.id === 'seek') drop_(); });
-// Keys for a battle on the map: comma and full stop slower and faster, Space play and pause, left and right the step before and after. A story being played keeps Space and the arrows for itself, and so does a text field. The 3D view keeps the arrows while it has the focus, for moving about.
+// Keys for a battle on the map: comma and full stop slower and faster (slower than one eighth is slow motion), Space play and pause, left and right the step before and after. A story being played keeps Space and the arrows for itself, and so does a text field. The 3D view keeps the arrows while it has the focus, for moving about.
 const battleKey = e => bt && $('step') && !tour?.on && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.closest?.('input:not([type=range]),textarea,select,dialog') && !document.querySelector('dialog[open]');
 addEventListener('keydown', e => {
   if (!battleKey(e)) return; const k = e.key, t = e.target;
   if (k === ',' || k === '<' || k === '.' || k === '>') { e.preventDefault(); faster(k === ',' || k === '<' ? -1 : 1); return; }
-  if (k === ' ') { if (t.closest?.('button,a,summary') && !t.closest('.ctl,#bars,#bspeed')) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) playPause(); return; }
+  if (k === ' ') { if (t.closest?.('button,a,summary') && !t.closest('.ctl,#bars,#bspeed,#bslow,#bact')) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) playPause(); return; }
   if (!/^Arrow(Left|Right)$/.test(k) || t.id === 'seek' || t.closest?.('#land')) return;
   e.preventDefault(); e.stopPropagation(); if (e.repeat) return; const last = bt.b.ph.length - 1, to = bt.i + (k === 'ArrowRight' ? 1 : -1); if (to < 0 || to > last) return; stop(); goStep(to, k === 'ArrowRight');
 }, true);
-addEventListener('keyup', e => { if (e.key === ' ' && battleKey(e) && e.target.closest?.('.ctl,#bars,#bspeed')) e.preventDefault(); }, true);
+addEventListener('keyup', e => { if (e.key === ' ' && battleKey(e) && e.target.closest?.('.ctl,#bars,#bspeed,#bslow,#bact')) e.preventDefault(); }, true);
 const step = n => { tour?.quit(); stop(); const e = n > 0 ? EVENTS.find(v => v.t0 > day) : EVENTS.filter(v => v.t0 < day).at(-1); if (e) goEvent(e); };
 $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 const face = () => { $('play').innerHTML = playing ? '<svg width="16" height="16" fill="currentColor"><path d="M2 1h4v14H2zM10 1h4v14h-4z"/></svg>' : '<svg width="16" height="16" fill="currentColor"><path d="M3 1l12 7-12 7z"/></svg>'; $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play the war'); };
@@ -720,7 +757,7 @@ $('held').onclick = e => { if (e.target.closest('.shut')) then_(); };
 // ---- 3D view ----
 let wait3 = null;
 const standBtn = at => `<button class="to3" data-stand="${at.join()}">Stand here in 3D</button>`;
-const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=586f70d90b'; s.onload = y; s.onerror = n; document.head.append(s); });
+const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=ad6a47a147'; s.onload = y; s.onerror = n; document.head.append(s); });
 const camera3 = () => { const c = map.getCenter(), v = view(), s = map.getSize(), q = map.containerPointToLatLng([(v.l + s.x - v.r) / 2, (v.t + s.y - v.b) / 2]); return [q.lat, q.lng, 40075016 * Math.cos(c.lat * Math.PI / 180) / 2 ** (map.getZoom() + 8) * s.y / .8284]; };
 // Turns the 3D view on or off. It carries the same place, scale and battle step across.
 async function three(on = !land?.on) {
@@ -735,7 +772,7 @@ async function three(on = !land?.on) {
   wait3 = (async () => {
     if (!land) {
       if (!window.THREE) await load('three.js');
-      if (!window.Land) { await Promise.all((window.PART_FILES || []).map(f => load('parts/' + f + '.js'))); await Promise.all([load('era.js'), load('land.js')]); }
+      if (!window.Land) { await Promise.all((window.PART_FILES || []).map(f => load('parts/' + f + '.js'))); await Promise.all([load('era.js'), load('acts.js').then(() => load('land.js'))]); }
       const l = Land({COL, PLACES, PICS, OLD, DETAIL, calm, bt: () => bt, then: () => then3, mark: (m, at) => { stop(); noteTip(m, at); }, free: () => { const v = view(), h = $('held'); if (!h.hidden && !small() && !h.style.maxWidth) v.b = h.offsetHeight + 76; return v; }, visible: p => LAYERS.includes(p.k) || hot.includes(p.id) ? visible(p) : true, hot: p => hot.includes(p.id), pics: () => pics, pin: () => pin && !bt ? pinned : pinned && land?.mode === 'ground' ? pinned : null,
         icon: k => `<svg viewBox="0 0 18 18" width="16" height="16" fill="#14191c" stroke="#f1f1e6" stroke-width=".8">${ICON[k]}</svg>`, date: () => new Date(day * DAY).toISOString(),
         touring: () => !!tour?.on, unitTip, click: ll => { if (ll) tapped(L.latLng(ll)); else closeTip(); }, place: p => { stop(); bt || tour?.on ? placeTip(p) : showPlace(p); }, picture: k => { stop(); showPic(k); }, moved: () => tipAt && placeAt(), frame: () => bt && frame(bt.b, bt.i), rows: rowsIn});
@@ -770,7 +807,7 @@ tour = window.Tour?.({$, esc, map, calm, num, long, P, PLACES, PICS, SRC, EVENTS
 
 // ---- start ----
 face(); chips(); setDay(day); flyEvent(ev);
-const rowsIn = fetch('map.json?v=586f70d90b').then(r => r.json()).then(rows => {
+const rowsIn = fetch('map.json?v=ad6a47a147').then(r => r.json()).then(rows => {
   const g = {};
   for (const r of rows) {
     if (r.k in W) (g[r.k] ||= []).push(...r.l);
@@ -785,7 +822,7 @@ const rowsIn = fetch('map.json?v=586f70d90b').then(r => r.json()).then(rows => {
   }
   weights(); labels(); const h = hold(day)[1]; LK.city.setStyle({color: COL[h], fillColor: COL[h]}); return rows;
 }).catch(() => []);
-fetch('addresses.csv?v=586f70d90b').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
+fetch('addresses.csv?v=ad6a47a147').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
 const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0); dem = {w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data}; Moves.height = Fire.height = (x, z) => height(...Moves.LL(x, z)); }; im.src = 'elevation.png';
 marks();
 }

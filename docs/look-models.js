@@ -63,7 +63,9 @@ function Rig(names, joints) {
     clips[name] = {start, n, loop}; }
   const texture = () => { if (!tex) { const d = new Float32Array(rows.length * NB * 8); rows.forEach((r, i) => d.set(r, i * NB * 8)); tex = new T.DataTexture(d, NB * 2, rows.length, T.RGBAFormat, T.FloatType); tex.minFilter = tex.magFilter = T.NearestFilter; tex.needsUpdate = true; } return tex; };
   const row = (name, ph) => { const c = clips[name]; return c.start + (c.loop ? (ph - Math.floor(ph)) * c.n : clamp(ph, 0, 1) * (c.n - 1)); };
-  return {NB, B, joints, clips, clip, frame, texture, row};
+  // where a point of a bone (its joint, or p given as it lies in the resting figure) is at a moment of a clip, in the figure's own space (the tests ask this of the feet)
+  const joint = (name, ph, bone, p0) => { const c = clips[name], f = c.loop ? (ph - Math.floor(ph)) * c.n : clamp(ph, 0, 1) * (c.n - 1), i = Math.floor(f), e = f - i, get = r => { const o = B[bone] * 8, d = rows[Math.min(rows.length - 1, c.start + r)], t = turn(new T.Quaternion(d[o], d[o + 1], d[o + 2], d[o + 3]), p0 || joints[B[bone]]); return [0, 1, 2].map(a => d[o + 4 + a] + t[a] * d[o + 7]); }, p = get(i), q = get(i + 1); return p.map((v, a) => v + (q[a] - v) * e); };
+  return {NB, B, joints, clips, clip, frame, texture, row, joint};
 }
 
 // ---------- the foot soldier ----------
@@ -99,6 +101,15 @@ function gait(P, f, o) {
     P['foot' + k] = [s * (o.wide || .09), y, z + (o.z || 0)]; P['pitch' + k] = pt; }
   // the weight goes over the foot that is down, the hip on the swinging side drops, the shoulders tip back the other way, and the chest gives a little at each footfall
   const c2 = Math.cos(TAU * f), s1 = Math.sin(TAU * (f - o.st / 2 + .25)), c4 = Math.cos(2 * TAU * f), tw = o.twist ?? 1, roll = (o.roll ?? .045) * s1; P.hip = [-(o.sway || .024) * s1, -.025 - o.bob * (.5 + .5 * c4) + (o.up || 0) * (.5 - .5 * c4) - (o.sink || 0), 0]; P.hipR = [o.lean * .35, -.09 * c2 * tw, -roll]; P.spine = [o.lean * .65 + .018 * Math.cos(2 * TAU * (f - .06)), .17 * c2 * tw, roll * 1.5]; P.head = [-o.lean * .5 - .012 * Math.cos(2 * TAU * (f - .12)), -.08 * c2 * tw, -roll * .4];
+  return P;
+}
+// The long stride of slow motion. A: how far ahead the heel comes down; st: the share of the stride a foot is on the ground; L: the length of the stride. While it is down the ball of the foot goes back at exactly L a stride.
+function stride(P, f, o) {
+  gait(P, f, {A: o.L * o.st / 2, st: o.st, lift: o.lift, bob: o.bob, lean: o.lean, sink: o.sink, up: o.up, twist: o.twist, wide: .08}); const back = o.L * o.st - o.A, B = .13; // B: from the ankle to the ball of the foot
+  for (const [k, ph0] of [['L', f], ['R', f + .5]]) { const ph = ph0 - Math.floor(ph0), st = o.st, x = P['foot' + k][0]; let z, y, pt; const heel = a => [B - B * Math.cos(a) + .08 * Math.sin(a), .08 * Math.cos(a) + B * Math.sin(a)]; // the ankle over a foot raised by the angle a: how far it comes forward of its flat place, and its height
+    if (ph < st) { const q = ph / st, a = .95 * sm(.55, 1, q) ** 1.3, h = heel(a); z = -o.A + o.L * ph - h[0]; y = h[1]; pt = q < .12 ? -.25 * (1 - q / .12) : a; }
+    else { const q = (ph - st) / (1 - st), h = heel(.95), e = q * q * (3 - 2 * q), z0 = back - h[0], m0 = o.L * (1 - st), h3 = (q ** 3 - 2 * q * q + q) + (q ** 3 - q * q); z = z0 + (-o.A - z0) * e + m0 * h3 * .55; y = .08 + (h[1] - .08) * (1 - q) ** 2 + o.lift * Math.sin(PI * q) ** 1.2; pt = .95 * (1 - q) ** 2 - .25 * q * q; }
+    P['foot' + k] = [x, y, z]; P['pitch' + k] = pt; }
   return P;
 }
 // An arm that swings against its own leg; bend lifts the hand as a runner does.
@@ -188,8 +199,19 @@ function soldierClips() {
   const sword = (P, up) => { P.handR = up ? [.3, 1.5 + P.hip[1], -.32] : [.24, .93 + P.hip[1], -.1]; P.prop = {p: P.handR, d: up ? norm([-.1, .75, -.65]) : norm([0, 1, .16]), f: [1, 0, 0]}; P.handL = [-.22, .96 + P.hip[1], -.06]; return P; };
   c('officer', 1, false, () => sword(stance())); c('lead', 24, true, f => sword(gait(stance(), f, {A: .33, st: .62, lift: .1, bob: .028, lean: .06, twist: .5}), true));
   const drum = (P, f) => { const a = Math.sin(TAU * f * 4), b = Math.sin(TAU * f * 4 + 2.1); P.handL = [-.2, 1.0 + P.hip[1] + .05 * Math.max(0, a), -.3]; P.handR = [.02, .99 + P.hip[1] + .05 * Math.max(0, b), -.34]; P.elbowL = [-1, -.3, .4]; P.elbowR = [1, -.3, .4]; return P; };
+  // Slow motion: the same gaits at their true length and beat. One full stride is 56 inches at common and quick time and 66 at the double-quick, and the foot that is down goes back exactly as fast as the man goes forward
+  // (land.js, cycle()), so that it stays on its spot of ground. Over the last part of the step the heel comes up and the ankle turns about the ball of the foot.
+  const long = {A: .355, st: .62, L: 1.42, lift: .09, bob: .052, lean: .05};
+  c('marchL', 48, true, f => { const P = shoulder(stride(stance(), f, long)); swing(P, f, -1, .24, .08); P.gun.p = add(P.gun.p, P.hip); P.handR = add(P.handR, P.hip); return P; });
+  c('quickL', 48, true, f => { const P = stride(stance(), f, {A: .33, st: .4, L: 1.68, lift: .22, bob: .03, lean: .16, sink: .05, up: .05}); swing(P, f, -1, .26, .55); const h = [.27, .93 + P.hip[1], -.06 + .05 * Math.cos(TAU * f)], d = norm([0, .22, -.975]); P.handR = h; P.gun = {p: sub(h, mul(d, .62)), d}; return P; });
+  c('chargeL', 48, true, f => { const P = stride(stance(), f, {A: .35, st: .4, L: 1.68, lift: .26, bob: .03, lean: .28, sink: .05, up: .05, twist: .6}), b = .03 * Math.sin(2 * TAU * f), g = P.gun = {p: [.2, 1.0 + P.hip[1] + b, .26], d: norm([-.2, .1, -.97])}; P.handR = along(g, .3); P.handL = along(g, .74); P.head = [-.22, 0, 0]; return P; });
+  c('carrywalkL', 48, true, f => carry(stride(stance(), f, {...long, twist: .5}))); c('leadL', 48, true, f => sword(stride(stance(), f, {...long, twist: .5}), true)); c('drumwalkL', 48, true, f => drum(stride(stance(), f, {...long, twist: .3}), f));
+  c('hurtL', 48, true, f => { const P = stride(stance(), f, {A: .29, st: .64, L: .95, lift: .05, bob: .035, lean: .42, twist: .4, sink: .06}); P.handL = [.12, 1.02 + P.hip[1], -.2]; P.head = [.25, 0, .1]; P.spine[2] = .08; return P; });
+  // marking time: the feet lifted in turn and set down on the same spot
+  c('mark', 24, true, f => { const P = shoulder(stance()), a = Math.max(0, Math.sin(TAU * f)), b = Math.max(0, Math.sin(TAU * f + PI)); P.hip = [.02 * (a - b), -.02, 0]; P.footL = [-.09, .08 + .17 * a, .02 + .06 * a]; P.footR = [.09, .08 + .17 * b, .02 + .06 * b]; P.pitchL = .5 * a; P.pitchR = .5 * b; swing(P, f, -1, .1, .05); P.gun.p = add(P.gun.p, P.hip); P.handR = add(P.handR, P.hip); return P; });
   c('drum', 24, true, f => drum(stance(), f)); c('drumwalk', 24, true, f => drum(gait(stance(), f, {A: .31, st: .62, lift: .09, bob: .026, lean: .03, twist: .3}), f));
   c('idle', 1, false, () => { const P = stance(); P.spine = [.1, 0, 0]; P.head = [.16, .1, 0]; return P; });
+  actClips();
 }
 
 // The mesh of a soldier at one of three details. u: Union (dark blue sack coat, sky-blue trousers, forage cap) or Confederate (short gray or butternut jacket, slouch hat).
@@ -209,7 +231,7 @@ function soldier(u, d) {
   b.pipe([[0, 1.0, 0, .183, .134, .5, 1, B.pel], [0, 1.05, 0, .182, .133, .5, 1, B.pel]], sd(10, 5, 0), {c: leather, bone: B.tor, d: 1}); b.box([0, 1.025, -.136], [.055, .04, .012], {c: '#b3903f', bone: B.tor, d: 0, gloss: .6});
   // brass buttons down the front (four on a sack coat, seven on a jacket), a brass badge on the cap, and an officer's shoulder straps
   { const n = u ? 4 : 7, y0 = 1.09, y1 = 1.4; for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * i / (n - 1), z = -(.124 + .016 * sm(1.03, 1.33, y)) - .006; b.box([0, y, z], [.02, .02, .012], {c: '#d0a94e', bone: B.tor, d: 0, gloss: .9}); } }
-  b.box([0, 1.742, -.098], [.03, .024, .01], {c: '#d0a94e', bone: B.head, d: 0, gloss: .9, vary: kepi, tilt: -.2});
+  b.box([0, 1.742, -.098], [.03, .024, .01], {c: '#d0a94e', bone: B.head, d: 0, gloss: .9, vary: kepi, tilt: -.2, role: 7});
   for (const s of [-1, 1]) b.box([s * .165, 1.462, 0], [.085, .012, .05], {c: '#d0a94e', bone: B.tor, role: 2, d: 0, gloss: .7});
   // head, hair, some beards, and the cap or the hat
   b.pipe([[0, 1.455, .002, .05, .054, .5, .9, B.tor], [0, 1.53, .002, .047, .052, 0, .85]], 7, {c: skinC, bone: B.head, dye: 4, d: 0});
@@ -217,10 +239,10 @@ function soldier(u, d) {
   b.pipe([[0, 1.565, .026, .068, .08], [0, 1.655, .022, .08, .09, 0, 1, 0, 0], [0, 1.735, .012, .068, .08]], 8, {c: hair, bone: B.head, dye: 5, ends: 2, d: 0});
   b.pipe([[0, 1.495, -.03, .042, .05], [0, 1.555, -.03, .066, .074, 0, 1, 0, 0], [0, 1.6, -.02, .0745, .085]], 8, {c: hair, bone: B.head, dye: 5, vary: 1.45, ends: 1, d: 0});
   b.box([0, 1.625, -.098], [.026, .05, .03], {c: skinC, bone: B.head, dye: 4, d: 0, tilt: -.25});
-  b.pipe([[0, 1.69, -.004, .088, .101], [0, 1.72, -.008, .087, .098, 0, 1, 0, 1], [0, 1.795, -.045, .07, .074]], sd(8, 5, 4), {c: cap, bone: B.head, dye: cl, vary: kepi, ends: 2});
-  b.pipe([[0, 1.698, -.085, .078, .007], [0, 1.688, -.15, .062, .006, 0, 1, 0, 0], [0, 1.684, -.178, .03, .005]], sd(6, 4, 0), {c: leather, bone: B.head, vary: kepi, ends: 2, ref: [1, 0, 0], d: 1, gloss: .3});
-  b.pipe([[0, 1.705, 0, .1, .115], [0, 1.69, 0, .19, .2, 0, .9], [0, 1.682, 0, .192, .202, 0, .7, 0, 0], [0, 1.69, 0, .1, .115, 0, .6, 0, 0]], sd(10, 6, 4), {c: felt, bone: B.head, dye: 6, vary: -kepi});
-  b.pipe([[0, 1.7, 0, .094, .108], [0, 1.775, 0, .086, .1, 0, 1, 0, 1], [0, 1.815, .005, .062, .078]], sd(8, 5, 4), {c: felt, bone: B.head, dye: 6, vary: -kepi, ends: 2});
+  b.pipe([[0, 1.69, -.004, .088, .101], [0, 1.72, -.008, .087, .098, 0, 1, 0, 1], [0, 1.795, -.045, .07, .074]], sd(8, 5, 4), {c: cap, bone: B.head, dye: cl, vary: kepi, ends: 2, role: 7});
+  b.pipe([[0, 1.698, -.085, .078, .007], [0, 1.688, -.15, .062, .006, 0, 1, 0, 0], [0, 1.684, -.178, .03, .005]], sd(6, 4, 0), {c: leather, bone: B.head, vary: kepi, ends: 2, ref: [1, 0, 0], d: 1, gloss: .3, role: 7});
+  b.pipe([[0, 1.705, 0, .1, .115], [0, 1.69, 0, .19, .2, 0, .9], [0, 1.682, 0, .192, .202, 0, .7, 0, 0], [0, 1.69, 0, .1, .115, 0, .6, 0, 0]], sd(10, 6, 4), {c: felt, bone: B.head, dye: 6, vary: -kepi, role: 7});
+  b.pipe([[0, 1.7, 0, .094, .108], [0, 1.775, 0, .086, .1, 0, 1, 0, 1], [0, 1.815, .005, .062, .078]], sd(8, 5, 4), {c: felt, bone: B.head, dye: 6, vary: -kepi, ends: 2, role: 7});
   // what he carries: cartridge box and its sling, cap pouch, haversack and canteen, a knapsack with a rolled blanket or a blanket roll worn across the body
   b.box([.13, .93, .15], [.17, .14, .065], {c: leather, bone: B.pel, role: 1, d: 1, yaw: -.3}); b.box([.11, 1.0, -.14], [.07, .06, .03], {c: leather, bone: B.pel, role: 1, d: 0});
   const sling = (pts, w, o) => b.band(pts.map(p => [...p, p[0] * 1.2, .15, p[2] * 2.2]), w, o);
@@ -246,17 +268,25 @@ function soldier(u, d) {
 
 // ---------- drawing them: one shader for every figure, reading each bone's turn and place from the table ----------
 const VERT = `uniform sampler2D vat;uniform vec3 headY;
-attribute vec3 skin;attribute vec4 tag,anim;attribute vec3 color;
+attribute vec3 skin;attribute vec4 tag,anim,more;attribute vec3 color;
 varying vec3 vN,vW,vC,vR,vF,vH;varying float vG,vFar,vK,vS;
 vec3 qr(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 void bone(float b,float row,out vec4 q,out vec4 p){int x=int(b+.5)*2,r=int(row);float f=fract(row);q=normalize(mix(texelFetch(vat,ivec2(x,r),0),texelFetch(vat,ivec2(x,r+1),0),f));p=mix(texelFetch(vat,ivec2(x+1,r),0),texelFetch(vat,ivec2(x+1,r+1),0),f);}
-void posed(float b,out vec4 q,out vec4 p){bone(b,anim.x,q,p);if(anim.z<.999){vec4 q2,p2;bone(b,anim.y,q2,p2);if(dot(q,q2)<0.)q2=-q2;float e=anim.z*anim.z*(3.-2.*anim.z);q=normalize(mix(q2,q,e));p=mix(p2,p,e);}}
+vec3 drop=vec3(0.);
+void posed(float b,out vec4 q,out vec4 p){bone(b,anim.x,q,p);if(anim.z<.999){vec4 q2,p2;bone(b,anim.y,q2,p2);if(dot(q,q2)<0.)q2=-q2;float e=anim.z*anim.z*(3.-2.*anim.z);q=normalize(mix(q2,q,e));p=mix(p2,p,e);}
+ // a second movement laid over the first: over the whole man, or (weight below 0) over his hips and legs only, his upper body riding on the hips
+ float w=abs(more.y);if(w>.002&&(more.y>0.||b<.5||b>2.5&&b<8.5)){vec4 q2,p2;bone(b,more.x,q2,p2);if(dot(q,q2)<0.)q2=-q2;q=normalize(mix(q,q2,w));p=mix(p,p2,w);}else if(w>.002){vec4 q2,p1,p2;bone(0.,anim.x,q2,p1);if(anim.z<.999){bone(0.,anim.y,q2,p2);p1=mix(p2,p1,anim.z*anim.z*(3.-2.*anim.z));}bone(0.,more.x,q2,p2);drop=(p2.xyz-p1.xyz)*w;p.xyz+=drop;}}
+void tip(inout vec3 v,float a){float c=cos(a),s=sin(a);v=vec3(v.x,v.y*c+v.z*s,v.z*c-v.y*s);}
 void main(){float seed=fract(anim.w),role=floor(anim.w+.001),s2=fract(seed*7.31),vy=tag.y,rc=tag.z;
  bool show=true;if(vy>1.)show=s2<vy-1.;else if(vy>0.)show=seed<vy;else if(vy<-1.)show=s2>=-vy-1.;else if(vy<0.)show=seed>=-vy;
- if(rc>.5){if(rc<1.5)show=show&&role<.5;else if(rc<2.5)show=show&&role>.5&&role<1.5;else if(rc<3.5)show=show&&role>1.5&&role<2.5;else if(rc<5.5)show=show&&(role<.5||role>1.5&&role<2.5);else show=show&&role<.5;}
+ if(rc>.5){if(rc<1.5)show=show&&role<.5;else if(rc<2.5)show=show&&role>.5&&role<1.5;else if(rc<3.5)show=show&&role>1.5&&role<2.5;else if(rc<5.5)show=show&&(role<.5||role>1.5&&role<2.5);else if(rc<6.5)show=show&&role<.5;else if(rc<7.5)show=show&&more.z<10.;else show=abs(rc-10.-role)<.5;}
  if(!show){gl_Position=vec4(2.,2.,2.,1.);return;}
- vec4 q,p;posed(skin.x,q,p);vec3 P=qr(q,position)*p.w+p.xyz,N=qr(q,normal);
+ vec3 P0=position,N0=normal;bool foot=headY.y<.01;float yaw=more.z>10.?more.z-20.:more.z,lean=more.w;
+ // the head turned toward something, and tucked in when he hunches; the whole upper body bent forward (or back) from the hips
+ if(foot&&skin.x>1.5&&skin.x<2.5&&(yaw!=0.||lean!=0.)){float c=cos(yaw),s=sin(yaw),t=lean>.12?(lean-.12)*1.2-.1:-lean*.8;P0.y-=1.5;tip(P0,t);tip(N0,t);P0=vec3(P0.x*c+P0.z*s,P0.y+1.5,P0.z*c-P0.x*s);N0=vec3(N0.x*c+N0.z*s,N0.y,N0.z*c-N0.x*s);}
+ vec4 q,p;posed(skin.x,q,p);vec3 P=qr(q,P0)*p.w+p.xyz,N=qr(q,N0);
  if(skin.z>.01){vec4 q2,p2;posed(skin.y,q2,p2);P=mix(P,qr(q2,position)*p2.w+p2.xyz,skin.z);N=mix(N,qr(q2,normal),skin.z);}
+ if(foot&&lean!=0.&&(skin.x>8.5||skin.x>.5&&skin.x<2.5)){float a=lean*(skin.x<1.5?smoothstep(.85,1.12,position.y):1.);P.y-=.93+drop.y;P.z-=drop.z;tip(P,a);tip(N,a);P.y+=.93+drop.y;P.z+=drop.z;}
  vec4 w=instanceMatrix*vec4(P,1.);vW=w.xyz;vN=normalize(mat3(instanceMatrix)*N);
  #ifndef LKDEPTH
  vec3 c=color;float dv=fract(seed*17.31),dw=fract(seed*41.7),dx=fract(seed*91.3),dye=tag.x;
@@ -309,26 +339,81 @@ function faceTex() {
     g.restore(); }
   const t = new T.CanvasTexture(c); t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; return t;
 }
+// ---- what single men do in a fight: see act.js and land.js, which say when ----
+// Poses are numbered from 33 up (ACTS below). Like the others they are how men of the time stood and moved in general, from the drill books' bayonet exercise and from how bodies move; no record of any man.
+function actClips() {
+  const c = (n, fr, loop, fn) => man.clip(n, fr, loop, f => pose(fn(f))), long = {A: .355, st: .62, L: 1.42, lift: .09, bob: .052, lean: .05}, two = (P, a, b) => { P.handR = along(P.gun, a); P.handL = along(P.gun, b); return P; }, hold = (P, g) => { P.gun = g; return P; };
+  // one step of 39 cm to the side: the near foot goes, the other is brought up to it. The body goes evenly, each foot stands while it is down.
+  for (const [n, s] of [['sideR', 1], ['sideL', -1]]) c(n, 24, true, f => { const P = shoulder(stance()), X = f * .39, a = sm(0, .46, f), b = sm(.54, 1, f), lead = s > 0 ? 'footR' : 'footL', tr = s > 0 ? 'footL' : 'footR';
+    P[lead] = [s * (.1 + .39 * a - X), .08 + .07 * Math.sin(PI * Math.min(1, f / .46)), .01]; P[tr] = [s * (-.1 + .39 * b - X), .08 + .07 * Math.sin(PI * clamp((f - .54) / .46, 0, 1)), .01]; P.hip = [0, -.04, 0]; P.gun.p = add(P.gun.p, P.hip); P.handR = add(P.handR, P.hip); return P; });
+  // knees bent under him: hips and legs only, laid under whatever his arms are doing
+  c('crouch', 1, false, () => { const P = stance(); P.hip = [0, -.3, .04]; P.hipR = [.16, 0, 0]; P.footL = [-.15, .08, -.16]; P.footR = [.15, .08, .17]; P.pitchR = .4; return P; });
+  // stooping for something dropped on the ground
+  c('stoop', 1, false, () => { const P = stance(); P.hip = [0, -.3, .1]; P.hipR = [.45, 0, 0]; P.spine = [.75, 0, 0]; P.head = [-.2, 0, 0]; P.footL = [-.13, .08, -.16]; P.footR = [.14, .08, .14]; P.pitchR = .4; P.handR = [.16, .16, -.5]; const g = P.gun = {p: [-.3, .04, -.42], d: norm([.05, 1, .05])}; P.handL = along(g, .78); return P; });
+  // a stumble: thrown forward, one foot late, the free hand out
+  c('trip', 1, false, () => { const P = stance(), d = norm([.1, .3, -.95]), h = [.34, .82, -.28]; P.hip = [0, -.2, -.02]; P.hipR = [.4, .1, 0]; P.spine = [.42, .1, .08]; P.head = [-.55, 0, 0]; P.footL = [-.1, .1, -.42]; P.footR = [.11, .16, .46]; P.pitchR = .9; P.handL = [-.42, .95, -.5]; P.handR = h; P.gun = {p: sub(h, mul(d, .62)), d}; return P; });
+  // the bayonet: on guard, a thrust, a parry, the musket swung by the barrel, two men locked musket against musket
+  const feet = (P, k = 0) => { P.footL = [-.13, .08, -.28 - k]; P.footR = [.17, .08, .28]; P.toeL = .1; P.toeR = -.9; P.pitchR = .35 * Math.min(1, k * 3); return P; }, G0 = {p: [.24, .96, .24], d: norm([-.2, .2, -.96])};
+  c('guard', 32, true, f => { const a = Math.sin(TAU * f), P = feet(stance()); P.hip = [.02 * a, -.13 - .015 * Math.sin(2 * TAU * f), 0]; P.hipR = [.04, -.45, 0]; P.spine = [.12, .15, 0]; P.head = [-.08, .3, 0]; P.gun = {p: add(G0.p, P.hip.map((v, i) => i === 1 ? v + .13 : v)), d: norm(add(G0.d, [.05 * a, .04 * Math.sin(TAU * f + 1), 0]))}; return two(P, .3, .72); });
+  c('lunge', 40, true, f => { const e = sm(.12, .3, f) * (1 - sm(.48, .8, f)), w = sm(0, .12, f) * (1 - sm(.12, .22, f)), P = feet(stance(), .34 * e); P.footL[1] += .06 * Math.sin(PI * clamp((f - .12) / .18, 0, 1)) + .05 * Math.sin(PI * clamp((f - .48) / .32, 0, 1)); P.hip = [0, -.13 - .1 * e, -.24 * e + .06 * w]; P.hipR = [.04 + .12 * e, -.45 + .2 * e, 0]; P.spine = [.12 + .22 * e, .15 + .1 * e, 0]; P.head = [-.08 - .2 * e, .3 - .2 * e, 0];
+    P.gun = {p: lerp3(add(G0.p, [0, 0, .1 * w]), [.13, 1.14, -.3], e), d: norm(lerp3(G0.d, [-.08, .06, -1], e))}; return two(P, .3, .72 - .06 * e); });
+  c('parry', 40, true, f => { const e = sm(.1, .26, f) * (1 - sm(.46, .8, f)), P = feet(stance()); P.hip = [-.05 * e, -.13, .1 * e]; P.hipR = [.04 - .1 * e, -.45 + .3 * e, .08 * e]; P.spine = [.12 - .16 * e, .15 + .2 * e, .1 * e]; P.head = [-.05, .3 - .3 * e, 0]; P.gun = {p: lerp3(G0.p, [.2, .98, -.1], e), d: norm(lerp3(G0.d, [-.5, .85, -.4], e))}; return two(P, .3, .74); });
+  c('club', 40, true, f => { const P = feet(stance(), .12 * sm(.3, .46, f) * (1 - sm(.7, .95, f))), u = norm(key(f, [[0, [.45, .75, .3]], [.28, [.55, .7, .65]], [.46, [-.15, .15, -1]], [.6, [-.75, -.35, -.6]], [1, [.45, .75, .3]]])), h = key(f, [[0, [.18, 1.4, -.22]], [.28, [.26, 1.56, -.04]], [.46, [.04, 1.2, -.44]], [.6, [-.16, 1.02, -.36]], [1, [.18, 1.4, -.22]]]), tw = key(f, [[0, -.2], [.28, -.6], [.46, .2], [.6, .6], [1, -.2]]);
+    P.hip = [0, -.12, 0]; P.hipR = [.05, tw * .4, 0]; P.spine = [.1 + .15 * sm(.28, .46, f) * (1 - sm(.6, .9, f)), tw * .7, 0]; P.head = [-.1, -tw * .5, 0]; P.gun = {p: add(h, mul(u, .95)), d: mul(u, -1), f: [0, 0, 1]}; P.handR = along(P.gun, .9); P.handL = along(P.gun, 1.12); return P; });
+  c('grapple', 40, true, f => { const a = Math.sin(TAU * f), b = Math.sin(TAU * 2 * f + .7), P = stance(); P.footL = [-.2, .08, -.26]; P.footR = [.2, .08, .32]; P.pitchR = .5; P.toeR = -.3; P.hip = [.05 * a, -.16 + .02 * b, -.08]; P.hipR = [.22, .1 * a, .05 * a]; P.spine = [.18 + .04 * b, .12 * a, .06 * a]; P.head = [-.15, -.15 * a, 0]; P.gun = {p: [-.62, 1.2 + .1 * a, -.5 + .05 * b], d: norm([1, -.12 - .2 * a, .02]), f: [0, 0, -1]}; P.handL = along(P.gun, .36); P.handR = along(P.gun, 1.0); return P; });
+  // a sergeant behind the line: his musket held level in both hands against the backs of the men, standing and walking
+  const bar = P => { P.gun = {p: [-.62, 1.16 + P.hip[1], -.44 + P.hip[2]], d: [1, -.03, 0], f: [0, 0, -1]}; P.handL = along(P.gun, .38); P.handR = along(P.gun, .92); return P; };
+  c('bar', 32, true, f => { const P = stance(), a = Math.sin(TAU * f); P.footL = [-.12, .08, -.18]; P.footR = [.14, .08, .2]; P.hip = [.01 * a, -.05, -.02 * a]; P.hipR = [.08, 0, 0]; P.spine = [.1 + .05 * a, .08 * a, 0]; P.head = [-.1, .25 * Math.sin(TAU * f + 1), 0]; return bar(P); });
+  c('barL', 48, true, f => bar(stride(stance(), f, {...long, twist: .3, lean: .1})));
+  // hands up, standing and walking, the musket gone
+  const up = (P, f) => { const a = Math.sin(TAU * f); P.handL = [-.33, 1.86 + P.hip[1] + .02 * a, -.1]; P.handR = [.33, 1.88 + P.hip[1] - .02 * a, -.1]; P.elbowL = [-1, -.2, .1]; P.elbowR = [1, -.2, .1]; P.head = [.12, .1 * a, 0]; return P; };
+  c('yield', 32, true, f => up(stance(), f)); c('yieldL', 48, true, f => up(stride(stance(), f, {...long, twist: .2}), f));
+  // an officer on foot: walking with his sword at the shoulder, and pointing with it
+  const off = (P, k = 0) => { P.handR = lerp3([.26, .95 + P.hip[1], -.08], [.2, 1.46, -.52], k); P.prop = {p: P.handR, d: norm(lerp3([.06, 1, .14], [-.02, .16, -1], k)), f: [1, 0, 0]}; P.handL = [-.2, .98 + P.hip[1], -.05]; return P; };
+  c('walkOffL', 48, true, f => off(stride(stance(), f, {...long, twist: .6}))); c('point', 32, true, f => { const P = stance(), a = Math.sin(TAU * f); P.footL = [-.12, .08, -.16]; P.footR = [.13, .08, .13]; P.toeR = -.5; P.hipR = [.02, .1, 0]; P.spine = [.05 + .02 * a, .22, 0]; P.head = [-.03, -.12 + .15 * a, 0]; off(P, 1); P.handR = add(P.handR, [0, .03 * a, 0]); P.prop.p = P.handR; return P; });
+  // carrying a stretcher, a pole in each hand; kneeling to it; bending over a hurt man; and the man who is carried
+  const poles = (P, y = .78) => { P.handL = [-.29, y + P.hip[1] * .5, -.03]; P.handR = [.29, y + P.hip[1] * .5, -.03]; return P; };
+  c('bear', 1, false, () => poles(stance())); c('bearL', 48, true, f => poles(stride(stance(), f, {...long, twist: .15, bob: .035, lean: .09}))); c('bearK', 1, false, () => { const P = kneel(stance(), 1); P.spine = [.35, .3, 0]; P.hipR = [.1, -.3, 0]; return poles(P, .42); });
+  c('tend', 24, true, f => { const P = kneel(stance(), 1), a = Math.sin(TAU * f); P.hipR = [.2, -.3, 0]; P.spine = [.62, .2, 0]; P.head = [.1, .1 * a, 0]; P.handL = [-.16, .3, -.62 + .03 * a]; P.handR = [.12, .32, -.64 - .03 * a]; return P; });
+  c('lain', 24, true, f => { const P = stance(), a = Math.sin(TAU * f); P.rootR = [-1.52, 0, 0]; P.rootP = [0, 0, -.9]; P.head = [.25, .3 + .05 * a, 0]; P.spine = [.02 * a, 0, 0]; P.handL = [-.1, 1.12, -.2 - .01 * a]; P.handR = [.27, .9, -.02]; P.footR = [.12, .24, -.2]; P.kneeR = [.3, .2, -1]; P.pitchL = P.pitchR = -.4; return P; });
+  // running bent low from one cover to the next
+  c('lowL', 48, true, f => { const P = stride(stance(), f, {A: .33, st: .4, L: 1.68, lift: .2, bob: .03, lean: .52, sink: .13, up: .05}); swing(P, f, -1, .2, .5); const h = [.3, .82 + P.hip[1], -.22 + .05 * Math.cos(TAU * f)], d = norm([0, .12, -1]); P.handR = h; P.gun = {p: sub(h, mul(d, .62)), d}; P.head = [-.5, 0, 0]; return P; });
+  // thrown off his feet by a burst: up and over on his back; then he sits up, gets a knee under him and stands, about four feet behind where he was
+  c('blown', 24, false, k => { const P = stance(), q = Math.min(1, k / .55), air = Math.sin(PI * q), over = sm(0, .55, k), rest = sm(.55, 1, k); P.rootR = [-1.52 * over, .12 * air, .16 * air]; P.rootP = [0, .3 * air + .11 * over, .5 * q]; P.hip = [0, -.012 - .12 * air, 0]; P.spine = [-.3 * air + .1 * rest, .25 * air, 0]; P.head = [-.2 * air + .25 * rest, .2 * rest, 0];
+    P.handL = lerp3(lerp3([-.28, .95, -.1], [-.7, 1.5, -.25], air), [-.55, 1.15, .03], rest); P.handR = lerp3(lerp3([.25, .9, -.05], [.62, 1.45, -.3], air), [.5, .95, .03], rest); P.footL = [-.14 - .08 * rest, .1 + .3 * air, -.24 * air]; P.footR = [.13 + .06 * rest, .1 + .45 * air + .12 * rest, -.4 * air - .1 * rest]; P.kneeR = [.6, .1, -1]; P.toeL = .5 * rest; P.toeR = -.5 * rest;
+    P.gun = {p: lerp3([.225, .8, -.02], [.72, .5, .06], sm(0, .55, k)), d: norm(lerp3([0, 1, .03], [.25, 1, .03], sm(0, .55, k))), f: [0, 0, 1]}; return P; });
+  c('getup', 40, false, k => { const P = stance(), up1 = sm(0, .32, k); P.rootP = [0, 0, 1.36]; P.hip = key(k, [[0, [0, -.8, 0]], [.34, [0, -.78, 0]], [.62, [.02, -.42, -.12]], [.74, [.02, -.4, -.12]], [1, [0, -.012, 0]]]); P.hipR = key(k, [[0, [-.1, 0, 0]], [.34, [-.1, 0, 0]], [.62, [.25, -.2, 0]], [1, [0, 0, 0]]]);
+    P.spine = [mixf(-1.38, .24, up1) + .3 * sm(.4, .6, k) * (1 - sm(.75, 1, k)), 0, 0]; P.head = [.1 + .2 * up1 * (1 - sm(.7, 1, k)), -.3 * up1 * (1 - sm(.6, 1, k)), 0];
+    P.footL = key(k, [[0, [-.16, .1, -.8]], [.34, [-.16, .08, -.62]], [.6, [-.13, .08, -.34]], [1, [-.1, .08, -.02]]]); P.footR = key(k, [[0, [.15, .26, -.66]], [.34, [.16, .1, -.5]], [.6, [.2, .1, .33]], [.78, [.2, .1, .33]], [1, [.1, .08, .03]]]); P.kneeL = key(k, [[0, [-.1, 1, -.1]], [.4, [-.2, .8, -.6]], [.6, [-.3, .3, -1]], [1, [-.1, 0, -1]]]); P.kneeR = key(k, [[0, [.1, 1, -.1]], [.4, [.3, .6, -.8]], [.56, [.3, -.6, -.6]], [.78, [.25, -1, -.25]], [1, [.1, 0, -1]]]); P.pitchR = key(k, [[0, -.5], [.4, 0], [.6, 1.2], [.78, 1.2], [1, 0]]); P.pitchL = -.5 * (1 - sm(.3, .5, k));
+    P.handL = key(k, [[0, [-.6, .12, .55]], [.32, [-.34, .1, .3]], [.5, [-.36, .12, .1]], [.7, [-.3, .58, -.3]], [1, [-.25, .92, -.05]]]); P.elbowL = [-1, 0, .6]; const g = P.gun = {p: key(k, [[0, [.55, .1, .1]], [.3, [.5, .06, .1]], [.55, [.34, .04, -.2]], [.8, [.3, .06, -.2]], [1, [.225, .8, -.02]]]), d: norm(key(k, [[0, [.3, .05, .9]], [.3, [.25, .12, -1]], [.55, [0, 1, -.08]], [1, [0, 1, .03]]])), f: [0, 0, -1]}; P.handR = along(g, key(k, [[0, .6], [.3, .5], [.6, .85], [.85, .8], [1, .12]])); return P; });
+}
+// number of the pose in land.js: [clip, goes round (its own moment is given) or runs once, part (1 an officer, 2 a drummer)]
+const ACTS = {33: ['guard'], 34: ['lunge'], 35: ['parry'], 36: ['club'], 37: ['grapple'], 38: ['yield'], 39: ['yieldL'], 42: ['bar'], 43: ['barL'], 44: ['point', 1], 45: ['walkOffL', 1], 46: ['bear'], 47: ['bearL'], 48: ['bearK'], 49: ['tend'], 50: ['lain'], 51: ['lowL'], 52: ['blown'], 53: ['getup'], 54: ['officer', 1], 55: ['drum', 2], 56: ['drumwalkL', 2], 57: ['marchL'], 58: ['quickL']};
+
 function figures({K, LU, share, casters, twin, getQ}) {
   const U = K.U, cam = K.cam, HT = K.HT;
   soldierClips();
   const faces = faceTex(), mk = rig => share(new T.ShaderMaterial({uniforms: {vat: {value: rig.texture()}, faceTex: {value: faces}, headY: {value: rig === horse ? new T.Vector3(2.17, .07, 0) : new T.Vector3(1.5, 0, 0)}, sun: U.sun, sunC: U.sunC, amb: U.amb, fogC: U.fogC, fogD: U.fogD, mist: U.mist}, vertexShader: VERT, fragmentShader: FRAG, side: T.DoubleSide}));
   const manM = mk(man), sets = {}, counts = {}, all = [];
-  const crowd = (key, g, mat, cap, cast) => { const m = new T.InstancedMesh(g, mat, cap), a = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); a.setUsage(T.DynamicDrawUsage); g.setAttribute('anim', a); m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.userData = {deep: twin(mat), cast, key, anim: a, cap, tris: g.userData.tris}; casters.add(m); all.push(m); counts[key] = 0; return m; };
+  const crowd = (key, g, mat, cap, cast) => { const m = new T.InstancedMesh(g, mat, cap), a = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); e = new T.InstancedBufferAttribute(new Float32Array(cap * 4), 4); a.setUsage(T.DynamicDrawUsage); e.setUsage(T.DynamicDrawUsage); g.setAttribute('anim', a); g.setAttribute('more', e); m.instanceMatrix.setUsage(T.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.userData = {deep: twin(mat), cast, key, anim: a, more: e, cap, tris: g.userData.tris}; casters.add(m); all.push(m); counts[key] = 0; return m; };
   for (const u of [1, 0]) { const k = u ? 'u' : 'c'; sets[k] = [crowd(k + 0, soldier(u, 0), manM, 420, true), crowd(k + 1, soldier(u, 1), manM, 3200, true), crowd(k + 2, soldier(u, 2), manM, 7000, false)]; }
   const mat4 = new T.Matrix4(), v3 = new T.Vector3(), s3 = new T.Vector3(), qy = new T.Quaternion(), vx = new T.Vector3(), vy = new T.Vector3(), UP = new T.Vector3(0, 1, 0), fw = new T.Vector3();
   const R = man, row = (n, ph) => R.row(n, ph), standRow = R.clips.stand.start;
   let fine2 = 0, mid2 = 0, midS = 2.6, debug = null;
-  function put(m, x, y, z, q, s, r, base, how, seed, role) { const c = counts[m.userData.key]; if (c >= m.userData.cap) return; counts[m.userData.key] = c + 1; m.setMatrixAt(c, mat4.compose(v3.set(x, y, z), q, s3.set(s, s, s))); const a = m.userData.anim.array, j = c * 4; a[j] = r; a[j + 1] = base; a[j + 2] = how; a[j + 3] = role + Math.min(.999, Math.max(0, seed)); }
-  const lodOf = (set, x, y, z, s) => { const dx = x - cam.position.x, dy = y - cam.position.y, dz = z - cam.position.z, d2 = dx * dx + dy * dy + dz * dz; return set[d2 < fine2 && s < 1.6 ? 0 : s < midS && (s > 1.02 || d2 < mid2) ? 1 : 2]; };
-  const mounts = M_.mounts ? M_.mounts({K, LU, share, twin, crowd, sets, mk, put, lodOf}) : null;
+  function put(m, x, y, z, q, s, r, base, how, seed, role) { const c = counts[m.userData.key]; if (c >= m.userData.cap) return; counts[m.userData.key] = c + 1; m.setMatrixAt(c, mat4.compose(v3.set(x, y, z), q, s3.set(s, s, s))); const a = m.userData.anim.array, j = c * 4; a[j] = r; a[j + 1] = base; a[j + 2] = how; a[j + 3] = role + Math.min(.997, Math.max(0, seed)); const b = m.userData.more.array; b[j] = cur.r; b[j + 1] = cur.w; b[j + 2] = cur.yaw; b[j + 3] = cur.lean; }
+  // what is laid over a man's movement (attribute more): a second movement and its weight, his head turned, his body bent. Set from land.js's list X for one man at a time.
+  const cur = {r: 0, w: 0, yaw: 0, lean: 0}, over = (X, R) => { if (!X || !X.on) { cur.r = cur.w = cur.yaw = cur.lean = 0; return; } cur.r = X.w ? R.row(X.to, X.tp) : 0; cur.w = X.w; cur.yaw = X.yaw + (X.bare ? 20 : 0); cur.lean = X.lean; };
+  const lodOf = (set, x, y, z, s) => { const dx = x - cam.position.x, dy = y - cam.position.y, dz = z - cam.position.z, d2 = dx * dx + dy * dy + dz * dz; return set[d2 < fine2 && s < 1.6 && counts[set[0].userData.key] < set[0].userData.cap ? 0 : s < midS && (s > 1.02 || d2 < mid2) ? 1 : 2]; };
+  const mounts = M_.mounts ? M_.mounts({K, LU, share, twin, crowd, sets, mk, put, lodOf, over}) : null;
   // A shadow does not need the finest shape: each crowd throws the shadow of the next simpler one.
-  for (const k in sets) for (let i = 0; i < 2; i++) { const m = sets[k][i], nx = sets[k][i + 1]; if (!nx || nx === m) continue; const g = new T.BufferGeometry(); for (const q in nx.geometry.attributes) if (q !== 'anim') g.setAttribute(q, nx.geometry.attributes[q]); g.setIndex(nx.geometry.index); g.setAttribute('anim', m.userData.anim); m.userData.shadowGeo = g; }
+  for (const k in sets) for (let i = 0; i < 2; i++) { const m = sets[k][i], nx = sets[k][i + 1]; if (!nx || nx === m) continue; const g = new T.BufferGeometry(); for (const q in nx.geometry.attributes) if (q !== 'anim' && q !== 'more') g.setAttribute(q, nx.geometry.attributes[q]); g.setIndex(nx.geometry.index); g.setAttribute('anim', m.userData.anim); g.setAttribute('more', m.userData.more); m.userData.shadowGeo = g; }
   // One man from land.js: [pose, moment, his own number, how far into the pose]. Which movement that is here:
   const FOOT = ['stand', 'march', 'fire', 'kneel', 'charge', 'crew', 'ram', 'trail', 'carrywalk', 'carry', 'quick', 'prone', null, 'duck', 'hurt', 'climb'];
-  function foot(k, x, y, z, q, s, ps, ph, seed, how) {
+  const LONG = {1: 'marchL', 4: 'chargeL', 8: 'carrywalkL', 10: 'quickL', 14: 'hurtL', 17: 'mark'}; // slow motion
+  function foot(k, x, y, z, q, s, ps, ph, seed, how, X) {
     let key = k, role = 0; if (k === 'p') { key = 'c'; role = 3; } const set = sets[key], m = lodOf(set, x, y, z, s); let r, base = standRow, h = how;
-    if (ps === 12) { // fallen or thrown flat: how far over land.js has tipped him tells which
+    if (ps >= 33) { const A = ACTS[ps]; r = row(A[0], ph); role = A[1] || 0; h = how; }
+    else if (ps === 12) { // fallen or thrown flat: how far over land.js has tipped him tells which
       vx.set(1, 0, 0).applyQuaternion(q); vy.set(0, 1, 0).applyQuaternion(q); const yaw = Math.atan2(-vx.z, vx.x), ang = Math.atan2(-vy.x * vx.z + vy.z * vx.x, vy.y);
       if (how < .999 || Math.abs(ang) > 1.45) { const kind = (ang > 0 ? 0 : 2) + (HT[(seed * 977 | 0) % 2000] < .5 ? 0 : 1); r = row('fall' + kind, how); q = qy.setFromAxisAngle(UP, yaw); h = 1; }
       else { r = row('flat', Math.min(1, Math.abs(ang) / 1.4)); h = 1; }
@@ -336,20 +421,20 @@ function figures({K, LU, share, casters, twin, getQ}) {
       if (ps <= 28) { r = row('fall' + (ps - 20), ph); h = 1; if (ps !== 24) y += .1 * s * Math.min(1, ph * 1.5); } else if (ps === 29) { r = row('situp', ph); base = R.clips.fall0.start + R.clips.fall0.n - 1; h = Math.min(1, ph * 4 + .001); } else if (ps === 30) { r = row('sat', ph); h = 1; } else if (ps === 31) { r = row('crawl', ph); h = 1; } else { r = row('bolt', ph); h = how; }
     } else if (role === 3) { r = row('idle', 0); h = 1; }
     else if (ps === 0) { r = row('rest', (K.clock || 0) * .1 + seed * 9.7); h = 1; } // each man in his own time, by the battle clock
-    else { const n = FOOT[ps] || 'stand'; r = row(n, ps === 1 ? ph + (seed - .5) * .09 : ps === 10 || ps === 4 || ps === 14 ? ph + seed : ph); if (ps >= 5 && ps <= 9) base = R.clips.crew.start; }
-    put(m, x, y, z, q, s, r, base, h, seed, role);
+    else { let n = FOOT[ps] || 'stand'; if (K.life) n = LONG[ps] || n; r = row(n, ps === 1 ? ph + (K.life ? 0 : (seed - .5) * .09) : ps === 10 || ps === 4 || ps === 14 ? ph + seed : ph); if (ps >= 5 && ps <= 9) base = R.clips.crew.start; }
+    if (X && X.role != null && !role) role = X.role; over(X, R); put(m, x, y, z, q, s, r, base, h, seed, role); over(null);
     // beside each colour: an officer with his sword and a drummer. land.js places the colour-bearer; these two stand by him.
     if ((ps === 8 || ps === 9) && seed === .3 && role === 0) { vx.set(1, 0, 0).applyQuaternion(q); fw.set(0, 0, -1).applyQuaternion(q); const go = ps === 8;
-      let ox = x - vx.x * 1.5 * s + fw.x * .4 * s, oz = z - vx.z * 1.5 * s + fw.z * .4 * s; put(lodOf(set, ox, y, oz, s), ox, K.Y(ox, oz), oz, q, s, row(go ? 'lead' : 'officer', ph), standRow, 1, .37, 1);
-      ox = x + vx.x * 1.6 * s - fw.x * 1.7 * s; oz = z + vx.z * 1.6 * s - fw.z * 1.7 * s; put(lodOf(set, ox, y, oz, s), ox, K.Y(ox, oz), oz, q, s, row(go ? 'drumwalk' : 'drum', ph), standRow, 1, .61, 2); }
+      let ox = x - vx.x * 1.5 * s + fw.x * .4 * s, oz = z - vx.z * 1.5 * s + fw.z * .4 * s; put(lodOf(set, ox, y, oz, s), ox, K.Y(ox, oz), oz, q, s, row(go ? K.life ? 'leadL' : 'lead' : 'officer', ph), standRow, go && K.life ? how : 1, .37, 1);
+      ox = x + vx.x * 1.6 * s - fw.x * 1.7 * s; oz = z + vx.z * 1.6 * s - fw.z * 1.7 * s; put(lodOf(set, ox, y, oz, s), ox, K.Y(ox, oz), oz, q, s, row(go ? K.life ? 'drumwalkL' : 'drumwalk' : 'drum', ph), standRow, go && K.life ? how : 1, .61, 2); }
     return true;
   }
-  function manAt(k, x, y, z, q, s, ps, ph, seed, how) {
-    if (k === 'u' || k === 'c' || k === 'p') return foot(k, x, y, z, q, s, ps, ph, seed, how);
-    return mounts ? mounts.place(k, x, y, z, q, s, ps, ph, seed, how) : false;
+  function manAt(k, x, y, z, q, s, ps, ph, seed, how, X) {
+    if (k === 'u' || k === 'c' || k === 'p') return foot(k, x, y, z, q, s, ps, ph, seed, how, X);
+    return mounts ? mounts.place(k, x, y, z, q, s, ps, ph, seed, how, X) : false;
   }
-  return {man: manAt, begin() { for (const k in counts) counts[k] = 0; const Qy = getQ(), zoom = clamp((K.mode === 'ground' ? 58 : 45) / cam.fov, 1, 3), f = 58 * Qy.fine * zoom; fine2 = f * f; mid2 = (140 * zoom) ** 2; midS = Qy.mid; },
-    end() { if (debug) debug(put, sets, row); for (const m of all) { m.count = counts[m.userData.key]; m.visible = m.count > 0; if (m.count) { m.instanceMatrix.needsUpdate = true; m.userData.anim.needsUpdate = true; } } },
+  return {man: manAt, thing: mounts ? mounts.thing : () => {}, begin() { for (const k in counts) counts[k] = 0; const Qy = getQ(), zoom = clamp((K.mode === 'ground' ? 58 : 45) / cam.fov, 1, 3), f = 58 * Qy.fine * zoom; fine2 = f * f; mid2 = (140 * zoom) ** 2; midS = Qy.mid; },
+    end() { if (debug) debug(put, sets, row); for (const m of all) { m.count = counts[m.userData.key]; m.visible = m.count > 0; if (m.count) { m.instanceMatrix.needsUpdate = true; m.userData.anim.needsUpdate = m.userData.more.needsUpdate = true; } } },
     count: () => all.reduce((s, m) => s + m.count, 0), quality() {}, sets, all, rig: man, rigOf: k => mounts && mounts.rigOf(k) || man, row, set debug(f) { debug = f; }, tris: () => Object.fromEntries(all.map(m => [m.userData.key, m.userData.tris]))};
 }
 
@@ -378,9 +463,13 @@ function hpose(P) {
 // A gait: when each hoof comes down (as a share of the stride), how long it stays, how far it reaches and lifts.
 function hgait(P, f, g) {
   ['FL', 'FR', 'HL', 'HR'].forEach((k, i) => { const r = HREST[k], ph0 = f - g.off[i], ph = ph0 - Math.floor(ph0); let z, y = 0, pt = 0; if (ph < g.st) z = -g.A + 2 * g.A * ph / g.st; else { const q = (ph - g.st) / (1 - g.st), e = q * q * (3 - 2 * q); z = g.A - 2 * g.A * e; y = g.lift * Math.sin(PI * q) * (k[0] === 'F' ? 1.15 : .85); pt = -1.0 * Math.sin(PI * q); }
+    // the long gaits of slow motion: the pastern gives over the hoof, which keeps its spot while the leg passes over it
+    if (g.pas) { const a = ph < g.st ? -z / g.A * g.pas : mixf(-g.pas, g.pas, (z - g.A) / (-2 * g.A)); y += r[1] * (Math.cos(a) - 1); z += r[1] * Math.sin(a); pt -= a; }
     P[k] = [r[0], r[1] + y, r[2] + z + (g.z || 0)]; P[k + 'p'] = pt; });
   return P;
 }
+// WALKL and TROTL: the full reach of a horse's walk (1.45 m a stride), trot (2.5 m) and gallop (4.2 m), for slow motion, where the hooves must stand still on the ground
+const WALKL = {off: [.25, .75, 0, .5], st: .58, A: .42, lift: .13, pas: .45}, TROTL = {off: [.5, 0, 0, .5], st: .32, A: .4, lift: .22, pas: .45}, GALLOPL = {off: [.5, .62, 0, .12], st: .2, A: .42, lift: .36, pas: .5};
 const WALK = {off: [.25, .75, 0, .5], st: .62, A: .3, lift: .16}, TROT = {off: [.5, 0, 0, .5], st: .42, A: .34, lift: .24}, GALLOP = {off: [.5, .62, 0, .12], st: .26, A: .55, lift: .36};
 const hstand = () => ({FL: HREST.FL, FR: HREST.FR, HL: HREST.HL, HR: HREST.HR, body: [0, 0, 0], bodyR: [0, 0, 0], neck: [0, 0, 0], head: [0, 0, 0], tail: [0, 0, 0]});
 const seated = (o = {}) => ({spine: [.03, 0, 0], head: [0, 0, 0], handL: [-.04, .2, -.36], handR: [.2, .08, -.12], ...o});
@@ -388,12 +477,12 @@ function horseClips() {
   const c = (n, fr, loop, fn) => horse.clip(n, fr, loop, f => hpose(fn(f)));
   for (const bare of [0, 1]) { const sfx = bare ? '_n' : '', rd = (o) => bare ? null : seated(o);
     c('stand' + sfx, 1, false, () => ({...hstand(), rider: rd()}));
-    c('walk' + sfx, 24, true, f => { const P = hgait(hstand(), f, WALK), n = Math.sin(2 * TAU * f); P.body = [0, .012 * Math.cos(2 * TAU * f), 0]; P.bodyR = [0, 0, .012 * Math.sin(TAU * f)]; P.neck = [.07 * n + .05, 0, 0]; P.head = [-.05 * n, 0, 0]; P.tail = [0, 0, .12 * Math.sin(TAU * f)]; P.rider = rd({spine: [.03 + .02 * n, 0, 0], rise: .008 * n}); return P; });
-    c('trot' + sfx, 20, true, f => { const P = hgait(hstand(), f, TROT), n = Math.cos(2 * TAU * f); P.body = [0, .03 - .035 * n, 0]; P.neck = [.02, 0, 0]; P.head = [.05 * n, 0, 0]; P.tail = [-.2, 0, .1 * Math.sin(TAU * f)]; P.rider = rd({spine: [.08, 0, 0], rise: .03 * (.5 - .5 * n), handL: [-.04, .22, -.38]}); return P; }); }
+    for (const L of ['', 'L']) c('walk' + L + sfx, L ? 48 : 24, true, f => { const P = hgait(hstand(), f, L ? WALKL : WALK), n = Math.sin(2 * TAU * f); P.body = [0, .012 * Math.cos(2 * TAU * f) - (L ? .07 : 0), 0]; P.bodyR = [0, 0, .012 * Math.sin(TAU * f)]; P.neck = [.07 * n + .05, 0, 0]; P.head = [-.05 * n, 0, 0]; P.tail = [0, 0, .12 * Math.sin(TAU * f)]; P.rider = rd({spine: [.03 + .02 * n, 0, 0], rise: .008 * n}); return P; });
+    for (const L of ['', 'L']) c('trot' + L + sfx, L ? 40 : 20, true, f => { const P = hgait(hstand(), f, L ? TROTL : TROT), n = Math.cos(2 * TAU * f); P.body = [0, L ? -.05 - .02 * n : .03 - .035 * n, 0]; P.neck = [.02, 0, 0]; P.head = [.05 * n, 0, 0]; P.tail = [-.2, 0, .1 * Math.sin(TAU * f)]; P.rider = rd({spine: [.08, 0, 0], rise: .03 * (.5 - .5 * n), handL: [-.04, .22, -.38]}); return P; }); }
   // the gallop: the hind feet come down one after the other, then the fore feet, then all four are in the air; the body rocks and the neck reaches out. The rider carries his sabre at the point.
-  const run = (f, armed) => { const P = hgait(hstand(), f, GALLOP), a = TAU * f, rock = .1 * Math.sin(a + .5); P.body = [0, .05 + .07 * Math.sin(a - 1.2), 0]; P.bodyR = [-rock, 0, 0]; P.neck = [.42 + .1 * Math.sin(a + 2), 0, 0]; P.head = [-.3, 0, 0]; P.tail = [-.9 + .1 * Math.sin(a), 0, 0];
+  const run = (f, armed, long) => { const P = hgait(hstand(), f, long ? GALLOPL : GALLOP), a = TAU * f, rock = .1 * Math.sin(a + .5); P.body = [0, (long ? -.06 : .05) + (long ? .04 : .07) * Math.sin(a - 1.2), 0]; P.bodyR = [long ? -rock * .5 : -rock, 0, 0]; P.neck = [.42 + .1 * Math.sin(a + 2), 0, 0]; P.head = [-.3, 0, 0]; P.tail = [-.9 + .1 * Math.sin(a), 0, 0];
     P.rider = seated({spine: [.3 + .05 * Math.sin(a), 0, 0], head: [-.25, 0, 0], rise: .04 * (.5 + .5 * Math.sin(a - 1)), handL: [-.04, .2, -.42], handR: armed ? [.3, .62, -.42] : [.1, .2, -.38], sabre: armed ? {p: [.3, .62, -.42], d: norm([.05, .45, -.9]), f: [1, 0, 0]} : null}); return P; };
-  c('gallop', 20, true, f => run(f, true)); c('flee', 20, true, f => run(f, false)); c('gallop_n', 20, true, f => { const P = run(f, false); P.rider = null; return P; });
+  c('gallop', 20, true, f => run(f, true)); c('flee', 20, true, f => run(f, false)); c('gallopL', 40, true, f => run(f, true, true)); c('fleeL', 40, true, f => run(f, false, true)); c('gallop_nL', 40, true, f => { const P = run(f, false, true); P.rider = null; return P; }); c('gallop_n', 20, true, f => { const P = run(f, false); P.rider = null; return P; });
   // a horse shot: the forelegs give, it comes down on its chest and rolls onto its side, the legs stiff and then slack. The rider is gone from the saddle: land.js draws him thrown clear.
   c('hfall', 28, false, k => { const P = hstand(), dn = sm(0, .45, k), ro = sm(.3, .9, k), slack = sm(.75, 1, k); P.body = [-.3 * ro, -.5 * dn - .34 * ro, -.25 * dn]; P.bodyR = [.38 * Math.sin(PI * Math.min(1, k * 1.5)), 0, 1.5 * ro]; P.neck = [.5 * dn + .5 * ro, 0, -.2 * ro]; P.head = [-.2 * dn + .5 * slack, 0, 0]; P.tail = [-.4 * (1 - slack), 0, 0];
     const bq = rot(P.bodyR), bp = add(HJ.body, P.body); for (const n of ['FL', 'FR', 'HL', 'HR']) { const hind = n[0] === 'H', rel = add(sub(HREST[n], HJ.body), [0, .22 + (hind ? 0 : .25) * (1 - slack), (hind ? .25 : -.3) * (1 - .5 * slack)]), lie = add(bp, turn(bq, rel)), g = [HREST[n][0], HREST[n][1] + (hind ? 0 : .3 * dn), HREST[n][2] + (hind ? 0 : .2 * dn)]; P[n] = lerp3(g, lie, sm(.15, .6, k)); P[n + 'p'] = -.8 * dn * (1 - slack); }
@@ -402,6 +491,14 @@ function horseClips() {
   c('rear', 28, false, k => { const P = hstand(), up = sm(0, .3, k) * (1 - sm(.62, 1, k)), paw = Math.sin(TAU * k * 3); P.bodyR = [-.62 * up, 0, 0]; P.body = [0, .34 * up, .22 * up]; P.neck = [-.25 * up, 0, 0]; P.head = [.3 * up, 0, 0]; P.tail = [-.3 * up, 0, 0];
     const bq = rot(P.bodyR), bp = add(HJ.body, P.body); for (const [n, sg] of [['FL', 1], ['FR', -1]]) { const air = add(bp, turn(bq, add(sub(HREST[n], HJ.body), [0, .32 + .1 * sg * paw, -.12 - .1 * sg * paw]))); P[n] = lerp3(HREST[n], air, up); P[n + 'p'] = -.9 * up; }
     P.rider = seated({spine: [.45 * up, 0, 0], head: [-.2 * up, 0, 0], handL: [-.04, .26, -.4], handR: [.06, .26, -.4]}); return P; });
+  // standing: the head goes down and up, the tail swishes at the flies, the weight goes from one hind leg to the other. Nine seconds round.
+  c('hidle', 90, true, f => { const P = hstand(), nod = sm(.12, .2, f) * (1 - sm(.3, .42, f)), toss = sm(.62, .65, f) * (1 - sm(.67, .74, f)), sh = Math.sin(TAU * f), sw = sm(.45, .5, f) * (1 - sm(.62, .7, f)); P.body = [.018 * sh, -.008 * Math.abs(sh), 0]; P.bodyR = [0, 0, .02 * sh]; P.neck = [.38 * nod - .16 * toss + .02 * sh, .12 * Math.sin(TAU * f + 1), 0]; P.head = [.18 * nod + .22 * toss, 0, .05 * sh]; P.tail = [-.1 * sw, 0, .06 * sh + .5 * sw * Math.sin(TAU * f * 8)];
+    P.rider = seated({spine: [.03, 0, -.02 * sh], head: [0, .35 * Math.sin(TAU * f + 2), 0], handL: [-.04, .2 - .05 * nod, -.36 - .08 * nod]}); return P; });
+  // at close quarters: the horse sidles and tosses, the rider guards, raises the sabre and cuts down to the right, recovers, and points
+  c('hcut', 54, true, f => { const P = hstand(), n = Math.sin(TAU * f), up = sm(.06, .24, f) * (1 - sm(.3, .4, f)), cut = sm(.3, .4, f) * (1 - sm(.5, .66, f)), pt = sm(.68, .8, f) * (1 - sm(.88, .99, f)); P.body = [.02 * n, .01 * n, 0]; P.bodyR = [-.05 * up, 0, .03 * n]; P.neck = [-.14 * up + .06 * n, .14 * n, 0]; P.head = [.16 * up, 0, 0]; P.tail = [-.3, 0, .2 * n];
+    P.FL = add(HREST.FL, [0, .12 * Math.max(0, n), -.05 * Math.max(0, n)]); P.HR = add(HREST.HR, [0, .08 * Math.max(0, -n), 0]);
+    const g = [.3, .42, -.3], a = [.26, .98, .02], b_ = [.5, .18, -.36], d_ = [.24, .5, -.62], w = 1 - up - cut - pt, mixv = i => g[i] * Math.max(0, w) + a[i] * up + b_[i] * cut + d_[i] * pt, h = [mixv(0), mixv(1), mixv(2)], dv = i => [.0, .85, -.5][i] * Math.max(0, w) + [-.1, .75, .65][i] * up + [.45, -.55, -.7][i] * cut + [0, .02, -1][i] * pt;
+    P.rider = seated({spine: [.08 + .28 * cut + .22 * pt - .1 * up, -.25 * up + .3 * cut, -.12 * cut], head: [-.1 * cut, -.15, 0], rise: .05 * up, handR: h, sabre: {p: h, d: norm([dv(0), dv(1), dv(2)]), f: [1, 0, 0]}}); return P; });
   // standing and firing now and then from the saddle
   c('fire', 48, true, f => { const P = hstand(), up = sm(.78, .86, f) + 1 - sm(.03, .1, f), k = Math.exp(-f * 90); P.neck = [-.04 * k, 0, 0]; const h = lerp3([.2, .1, -.14], [.16, .52, -.3], up), d = norm(lerp3([.1, .5, -.86], [-.02, .03 + .1 * k, -1], up));
     P.rider = seated({spine: [.03 + .05 * up, .12 * up, 0], head: [0, -.1 * up, 0], handR: h, handL: lerp3([-.04, .2, -.36], add(h, mul(d, .3)), up), carb: {p: sub(h, mul(d, .22)), d, f: [0, 1, 0]}}); return P; });
@@ -482,24 +579,37 @@ function limberMesh(d) {
   return b.done();
 }
 
-function mounts({K, crowd, sets, mk, put, lodOf}) {
+// Things that lie about a field: one mesh that holds them all, each shown by its number (the part role is 10 more). 1 a cap, 2 a slouch hat, 3 a musket, 4 a canteen, 5 a splinter of a rail, 6 a stretcher, 7 a knapsack with its blanket, 8 half a rail.
+function looseMesh(d) {
+  const b = Build(d), sd = (a, c) => [a, c, c], wood = '#5b3d26', r = n => ({role: 10 + n});
+  b.pipe([[0, 0, 0, .1, .112, 0, .6], [0, .035, -.002, .09, .102], [0, .105, -.05, .07, .076]], sd(9, 5), {c: '#1b2545', ends: 3, ...r(1)}); b.pipe([[0, .02, -.085, .078, .007], [0, .008, -.17, .04, .005]], sd(5, 4), {c: '#1e1b18', ends: 2, ref: [1, 0, 0], ...r(1)});
+  b.pipe([[0, .03, 0, .1, .115], [0, .012, 0, .19, .2, 0, .9], [0, .006, 0, .1, .11, 0, .6]], sd(10, 6), {c: '#5e5040', dye: 6, ...r(2)}); b.pipe([[0, .02, 0, .094, .108], [0, .095, 0, .086, .1], [0, .135, .005, .062, .078]], sd(8, 5), {c: '#5e5040', dye: 6, ends: 2, ...r(2)});
+  b.pipe([[.0, .035, .7, .02, .055], [0, .035, .4, .018, .028], [0, .035, .28, .022, .03], [0, .035, -.36, .015, .018]], sd(6, 4), {c: wood, ends: 3, ref: [0, 1, 0], ...r(3)}); b.pipe([[.02, .04, .3, .011, .011], [.015, .04, -.72, .009, .009]], sd(5, 3), {c: '#a3a39d', gloss: 1, ends: 2, ref: [0, 1, 0], ...r(3)}); b.pipe([[.03, .04, -.7, .008, .005], [.03, .04, -1.16, .002, .002]], 3, {c: '#b9b9b4', gloss: 1, ref: [0, 1, 0], ...r(3)});
+  b.pipe([[0, 0, 0, .03, .03], [0, .012, 0, .088, .088], [0, .05, 0, .088, .088], [0, .065, 0, .03, .03]], sd(9, 6), {c: '#6b6a62', ends: 3, ...r(4)}); b.pipe([[.08, .012, .0, .012, .004], [.2, .008, .12, .012, .004], [.16, .008, .3, .012, .004], [-.02, .008, .24, .012, .004]], 3, {c: '#a69d86', ref: [0, 1, 0], ...r(4)});
+  b.pipe([[-.42, .03, 0, .008, .01], [-.2, .035, .01, .03, .025], [.2, .035, 0, .035, .022], [.46, .03, .01, .006, .008]], sd(5, 4), {c: '#a08a68', ends: 3, ref: [0, 1, 0], ...r(5)});
+  for (const s of [-1, 1]) b.pipe([[s * .29, 0, 1.17, .02, .02], [s * .29, 0, -1.17, .02, .02]], sd(6, 4), {c: '#8b6b42', ends: 3, ref: [0, 1, 0], ...r(6)}); b.box([0, -.035, 0], [.57, .015, 1.8], {c: '#b9ad8f', ...r(6)}); for (const z of [-.84, .84]) b.box([0, -.01, z], [.58, .03, .035], {c: '#6d5536', ...r(6)});
+  b.box([0, .06, 0], [.31, .11, .33], {c: '#1e1b18', ...r(7)}); b.pipe([[-.17, .09, -.2, .055, .055], [.17, .09, -.2, .055, .055]], sd(7, 5), {c: '#8b8982', ends: 3, ref: [0, 1, 0], ...r(7)});
+  b.pipe([[-.85, .05, 0, .05, .045], [.5, .05, 0, .055, .045], [.8, .055, .01, .035, .03], [1.0, .05, 0, .008, .01]], sd(6, 4), {c: '#978a74', ends: 3, ref: [0, 1, 0], ...r(8)});
+  return b.done();
+}
+function mounts({K, crowd, sets, mk, put, lodOf, over}) {
   horseClips(); still.clip('rest', 1, false, () => { const F = still.frame(); return F; });
   const hm = mk(horse), sm_ = mk(still), HT = K.HT;
   for (const u of [1, 0]) { const k = u ? 'uc' : 'cc'; sets[k] = [crowd(k + 0, horseMesh(u, 0), hm, 140, true), crowd(k + 1, horseMesh(u, 1), hm, 900, true), crowd(k + 2, horseMesh(u, 2), hm, 1600, false)]; }
-  sets.ug = [0, 1, 2].map(d => crowd('ug' + d, gunMesh(false, d), sm_, d ? 200 : 60, d < 2)); sets.cg = [0, 1, 2].map(d => crowd('cg' + d, gunMesh(true, d), sm_, d ? 200 : 60, d < 2)); sets.limber = [0, 1].map(d => crowd('lim' + d, limberMesh(d), sm_, 80, true)); sets.limber.push(sets.limber[1]); const cais = crowd('cais', caissonMesh(), sm_, 40, true), qc = new T.Quaternion(), vb = new T.Vector3(); let lim = null;
+  sets.ug = [0, 1, 2].map(d => crowd('ug' + d, gunMesh(false, d), sm_, d ? 200 : 60, d < 2)); sets.cg = [0, 1, 2].map(d => crowd('cg' + d, gunMesh(true, d), sm_, d ? 200 : 60, d < 2)); sets.limber = [0, 1].map(d => crowd('lim' + d, limberMesh(d), sm_, 80, true)); sets.limber.push(sets.limber[1]); const loose = crowd('loose', looseMesh(1), sm_, 900, true), cais = crowd('cais', caissonMesh(), sm_, 40, true), qc = new T.Quaternion(), vb = new T.Vector3(); let lim = null;
   const R = horse, st = R.clips.stand.start, stN = R.clips.stand_n.start;
-  function place(k, x, y, z, q, s, ps = 0, ph = 0, seed = 0, how = 1) {
+  function place(k, x, y, z, q, s, ps = 0, ph = 0, seed = 0, how = 1, X = null) {
     const set = sets[k]; if (!set) return false; const m = lodOf(set, x, y, z, s);
     if (k === 'ug' || k === 'cg' || k === 'limber') { put(m, x, y, z, q, s, 0, 0, 1, seed, 0); if (k === 'limber') { lim = lim || {}; lim.x = x; lim.z = z; lim.s = s; lim.on = true; qc.copy(q); } return true; }
     // a limber whose team stands still belongs to a gun in battery: its caisson waits some yards farther back
     if ((ps === 5 || ps === 6) && how === 0 && lim && lim.on) { lim.on = false; vb.set(0, 0, 1).applyQuaternion(qc); const cx = lim.x + vb.x * 13.5 * lim.s, cz = lim.z + vb.z * 13.5 * lim.s; put(cais, cx, K.Y(cx, cz), cz, qc, lim.s, 0, 0, 1, .5, 0); }
     // mounted: 1 walk, 2 standing and firing now and then, 16 trot, 4 gallop with the sabre, 5 an officer or a driver, 6 a team horse without a rider, 7 a riderless horse bolting, 8 a horse going down, 9 a horse shying, 10 gallop with the sabre sheathed
     const team = (ps === 5 || ps === 6) && seed !== .62 && seed !== .3, bare = ps === 6; let r, base = bare ? stN : st, h = how;
-    if (ps === 16) r = R.row('trot', ph); else if (ps === 7) { r = R.row('gallop_n', ph); base = stN; } else if (ps === 8) { r = R.row('hfall', ph); base = stN; h = 1; } else if (ps === 9) { r = R.row('rear', ph); h = 1; } else if (ps === 10) r = R.row('flee', ph);
-    else if (ps === 4) r = R.row('gallop', ph); else if (ps === 2) r = R.row('fire', ph); else if (ps === 1) r = R.row('walk', ph); else if (ps === 5 || ps === 6) r = R.row((team ? 'trot' : 'walk') + (bare ? '_n' : ''), ph); else { r = st; h = 1; }
-    put(m, x, y, z, q, s, r, base, h, seed, team ? 1 : 0); return true;
+    const l_ = K.life ? 'L' : ''; if (ps === 16) r = R.row('trot' + l_, ph); else if (ps === 7) { r = R.row('gallop_n' + l_, ph); base = stN; } else if (ps === 8) { r = R.row('hfall', ph); base = stN; h = 1; } else if (ps === 9) { r = R.row('rear', ph); h = 1; } else if (ps === 10) r = R.row('flee' + l_, ph);
+    else if (ps === 4) r = R.row('gallop' + l_, ph); else if (ps === 2) r = R.row('fire', ph); else if (ps === 1) r = R.row('walk' + l_, ph); else if (ps === 5 || ps === 6) r = R.row((team && (!l_ || K.teamTrot) ? 'trot' : 'walk') + l_ + (bare ? '_n' : ''), ph); else if (ps === 12) { r = R.row('hcut', ph); h = 1; } else { r = R.row('hidle', ph); h = 1; }
+    over(X, R); put(m, x, y, z, q, s, r, base, h, seed, team ? 1 : 0); over(null); return true;
   }
-  return {place, rigOf: k => k === 'uc' || k === 'cc' ? horse : k === 'u' || k === 'c' ? null : still};
+  return {place, thing: (n, x, y, z, q, s, seed) => { over(null); put(loose, x, y, z, q, s, 0, 0, 1, seed, n); }, rigOf: k => k === 'uc' || k === 'cc' ? horse : k === 'u' || k === 'c' ? null : still};
 }
 
 // ---------- trees, grass and dust ----------
@@ -623,7 +733,7 @@ function scenery({K, LU, share, getQ}) {
       const mx = P.reduce((q, p) => q + p[0], 0) / P.length, mz = P.reduce((q, p) => q + p[1], 0) / P.length; for (const [x, z, h] of P) add(4 + fi, x, z, Math.atan2(z - mz, x - mx), h, 1, 1, 1, 0); });
     const regrid = () => { nearSet.src = new Float32Array(S); nearSet.grid.clear(); for (let i = 0; i < S.length; i += 9) { const k = Math.floor(S[i + 1] / 64) * 4099 + Math.floor(S[i + 2] / 64); let l = nearSet.grid.get(k); if (!l) nearSet.grid.set(k, l = []); l.push(i); } nearSet.at = null; };
     regrid();
-    fetch('era.json?v=586f70d90b').then(r => r.json()).then(D => { for (const line of [D.rail, D.spur]) { if (!line) continue; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [c, d] = line[i], L = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(L / 6)), yaw = Math.atan2(d - b, c - a);
+    fetch('era.json?v=ad6a47a147').then(r => r.json()).then(D => { for (const line of [D.rail, D.spur]) { if (!line) continue; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [c, d] = line[i], L = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(L / 6)), yaw = Math.atan2(d - b, c - a);
       for (let j = 0; j < n; j++) { const t0 = j / n, t1 = (j + 1) / n, x0 = a + (c - a) * t0, z0 = b + (d - b) * t0, x1 = a + (c - a) * t1, z1 = b + (d - b) * t1, h0 = K.H(x0, z0), h1 = K.H(x1, z1); add(3, (x0 + x1) / 2, (z0 + z1) / 2, yaw, (h0 + h1) / 2 + .02, L / n, 1, 1, h1 - h0); } } } regrid(); }).catch(() => {});
     const mk = geo => { const g = geo; for (const [n, w] of [['iA', 4], ['iB', 4], ['iC', 3]]) { const at = new T.InstancedBufferAttribute(new Float32Array(CAPN * w).fill(1), w); at.setUsage(T.DynamicDrawUsage); g.setAttribute(n, at); } g.instanceCount = 0; const m = new T.Mesh(g, era.mats.obj); m.frustumCulled = false; m.visible = false; m.userData.lkSmall = 1; return m; };
     nearSet.meshes = [mk(wormGeo()), mk(boardGeo()), mk(wallGeo()), mk(trackGeo()), mk(gabionGeo())];
@@ -676,6 +786,6 @@ void main(){float k=fract(vT.y);vec3 c=mix(grass,dry,.04+.2*k*k)*mix(.42,.8,vT.x
   }
   return {build, frame, late, effects, quality() { nearSet.at = null; hi.at = null; }, on, off, near: nearSet, hi, get trees() { return trees; }, tris: () => hi.meshes.reduce((s, m) => s + (m.visible ? m.userData.tris || 0 : 0), 0)};
 }
-const M_ = {figures, mounts, scenery};
+const M_ = {figures, mounts, scenery, rigs: {man, get horse() { return horse; }}};
 return M_;
 };

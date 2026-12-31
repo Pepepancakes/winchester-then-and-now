@@ -18,6 +18,9 @@
 // skirmish reach; and a line on the move in good order (not in column, not broken) with a proper target within skirmish reach (foot) or carbine reach (cavalry),
 // which keeps skirmishers firing toward it: ahead of it as it advances, behind as it falls back. Cavalry riding at the enemy does not fire: it charges with the sabre.
 // The line itself fires only once it has halted. Columns, limbered guns and broken units never fire.
+// Slow motion (life.js, move.js): there a line marches in bounds and halts between them, and an attacking line halts before the last stretch, fires on the word and then charges.
+// The rule is the same one, asked of the unit as it stands at that second: at the halt it is halted and in order and so may fire, if it has a proper target; as soon as it steps off it is on the move and may not.
+// So a unit that at the ordinary speeds is shown moving evenly, with skirmishers only, can in slow motion be seen to fire from a halt in the course of the same move.
 // These figures are our own choice of round numbers, not a record of any one fight.
 window.Fire = (() => {
   const RANGE = {foot: 320, cav: 275, guns: 2000, skirm: 500, can: 330, arc: 50, same: 60, rise: 4, riseGuns: 10};

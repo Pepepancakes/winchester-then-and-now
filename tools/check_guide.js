@@ -27,10 +27,10 @@ async function walk(browser, url, w, h) {
   if (w > 820) {
     // From the middle of the history tour, and then the three choices on the last page.
     await p.click('#showgo'); await p.waitForTimeout(700); await p.click('#howto');
-    ok(await p.evaluate(() => GUIDE.targets(3).length === 3), `${name}: battle controls missing after the tour`);
+    ok(await p.evaluate(() => GUIDE.targets(3).length === 4), `${name}: battle controls missing after the tour`);
     ok(await p.$eval('#story', x => x.hidden), `${name}: the tour kept running under the guide`);
     await p.keyboard.press('Escape'); await p.fill('#q', 'Star Fort'); await p.press('#q', 'Enter'); await p.waitForTimeout(400); await p.click('#howto');
-    ok(await p.evaluate(() => GUIDE.targets(3).length === 3), `${name}: battle controls missing after a search`);
+    ok(await p.evaluate(() => GUIDE.targets(3).length === 4), `${name}: battle controls missing after a search`);
     const last = async go => { await p.evaluate(n => { GUIDE.open(n); }, n); await p.click(`[data-go=${go}]`); await p.waitForTimeout(500); };
     await p.keyboard.press('Escape'); ok(await p.$eval('#guide', g => g.hidden), `${name}: Esc did not close it`);
     await last('find'); ok(await p.evaluate(() => document.activeElement.id === 'q'), `${name}: address choice`);
