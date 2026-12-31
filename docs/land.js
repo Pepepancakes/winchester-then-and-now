@@ -191,7 +191,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=d440d5e0f3').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=586f70d90b').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -236,7 +236,8 @@ const WX = {
   // Third Winchester, September 19, 1864 (National Park Service; Wikipedia; K. Dunn, American Battlefield Trust); the night of June 14 to 15, 1863.
 };
 const sky_ = {fog: 0, cloud: 0, rain: 0};
-function wxAt(d, h) { const k = WX[d]?.key; sky_.fog = sky_.cloud = sky_.rain = 0; if (!k) return sky_; let i = 0; while (i < k.length - 1 && k[i + 1][0] <= h) i++; const a = k[i], b = k[Math.min(k.length - 1, i + 1)], f = h <= a[0] || a === b ? 0 : (h - a[0]) / (b[0] - a[0]); sky_.fog = mix(a[1], b[1], f); sky_.cloud = mix(a[2], b[2], f); sky_.rain = mix(a[3], b[3], f); return sky_; }
+let wxOff = false; // the Weather button: true draws every day clear, so that the troops can be seen
+function wxAt(d, h) { const k = !wxOff && WX[d]?.key; sky_.fog = sky_.cloud = sky_.rain = 0; if (!k) return sky_; let i = 0; while (i < k.length - 1 && k[i + 1][0] <= h) i++; const a = k[i], b = k[Math.min(k.length - 1, i + 1)], f = h <= a[0] || a === b ? 0 : (h - a[0]) / (b[0] - a[0]); sky_.fog = mix(a[1], b[1], f); sky_.cloud = mix(a[2], b[2], f); sky_.rain = mix(a[3], b[3], f); return sky_; }
 const light = {h: 13, fog: 0, cloud: 0, rain: 0, up: 60, night: 0}, goal = {h: 13, fog: 0, cloud: 0, rain: 0, m: 6, n: 172, d: '', told: false};
 let stopHour = null, stopDay = ''; const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 // Called when the step, the date or the stop changes, and while the clock runs.
@@ -252,17 +253,18 @@ const clockWord = h => { const m = Math.round(h * 12) * 5, H = Math.floor(m / 60
 const sky3 = document.createElement('p'); sky3.id = 'sky3'; sky3.hidden = true; box.append(sky3); let skyKey = '';
 function tellSky() {
   if (!goal.told) { if (!sky3.hidden) { sky3.hidden = true; skyKey = ''; } return; }
-  const h = goal.h, s = sunAt(goal.n, h), am = h < 12, sun = s.el < -8 ? 0 : s.el < -.5 ? 1 : s.el < 7 ? 2 : 3, w = WX[goal.d], said = w?.say.find(q => h >= q[0] && h < q[1]), key = Math.round(h * 12) + goal.d + sun + (said?.[2] || '');
+  const h = goal.h, s = sunAt(goal.n, h), am = h < 12, sun = s.el < -8 ? 0 : s.el < -.5 ? 1 : s.el < 7 ? 2 : 3, w = WX[goal.d], said = w?.say.find(q => h >= q[0] && h < q[1]), key = Math.round(h * 12) + goal.d + sun + (said?.[2] || '') + (wxOff ? 'x' : '');
   if (key === skyKey) return; skyKey = key; sky3.hidden = false; sky3.textContent = '';
   const b = document.createElement('b'); b.textContent = clockWord(h); sky3.append(b, sun === 3 ? ' ' : [', night', am ? ', before sunrise' : ', after sunset', am ? ', the sun just up' : ', the sun low in the west'][sun] + '. ');
-  if (said) { const a = document.createElement('a'); a.href = w.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = w.by; sky3.append(said[2] + ', per ', a, '. ' + (w.est ? w.est + '.' : '')); }
+  if (said) { const a = document.createElement('a'); a.href = w.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = w.by; sky3.append(said[2] + ', per ', a, '. ' + (!wxOff && w.est ? w.est + '.' : '')); }
+  if (wxOff && (said || sun < 2)) sky3.append(' Weather is turned off, so it is drawn clear and light.');
 }
 const col = a => new T.Color(a), KEY = [ // sun height in degrees: horizon, sky, sunlight (at night a cool light from the south, so the ground keeps its shape), shade, glow
   [-16, '#2c3c58', '#0e172a', '#8498c6', '#7488b0', '#000000'], [-8, '#333f5c', '#121b32', '#10141c', '#8696ba', '#000000'], [-4, '#6f6c80', '#2b3b60', '#3a3f52', '#727c98', '#d0683a'], [0, '#bfa698', '#4a5f86', '#c08052', '#7b829c', '#d8743a'],
   [9, '#e2cdb0', '#6d92bb', '#f2c892', '#9aa6b8', '#c08a4c'], [28, '#cbd8df', '#5e92c8', '#fff0d2', '#a9b7c6', '#8a7a58'], [75, '#c6d6e0', '#4c86c4', '#fffaf0', '#b2bfca', '#6a665c']].map(k => [k[0], ...k.slice(1).map(col)]);
 const C = [0, col(0), col(0), col(0), col(0), col(0)], mistC = col(0), grey = col(0); let wasMode = '';
 function setLight() {
-  const s = sunAt(goal.n, light.h), up = light.up = s.el, v = light.fog, cl = Math.max(light.cloud, light.rain), night = up < -8;
+  const s = sunAt(goal.n, light.h); if (wxOff) s.el = Math.max(s.el, 14); const up = light.up = s.el, v = light.fog, cl = Math.max(light.cloud, light.rain), night = up < -8;
   let i = KEY.findIndex(q => q[0] > up); if (i < 0) i = KEY.length - 1; i = Math.max(1, i); const a = KEY[i - 1], b = KEY[i], f = clamp((up - a[0]) / (b[0] - a[0]), 0, 1); for (let j = 1; j < 6; j++) C[j].copy(a[j]).lerp(b[j], f);
   const dark = clamp((up + 9) / 15, .3, 1); light.night = clamp((-3 - up) / 5, 0, 1);
   // Cloud: a grey lid, the sun dimmed and no warm glow. Fog: everything goes to the colour of the mist.
@@ -866,9 +868,10 @@ const aim = {x: 0, z: 0}, me = {x: 0, z: 0, up: 0}, free = () => ctx.free();
 function place() {
   if (mode === 'air') {
     const y = H(aim.x, aim.z) * ve, c = Math.cos(pitch) * dist; cam.position.set(aim.x - Math.sin(yawView) * c, y + Math.sin(pitch) * dist, aim.z + Math.cos(yawView) * c);
-    cam.position.y = Math.max(cam.position.y, H(cam.position.x, cam.position.z) * ve + 25); cam.up.set(0, 1, 0); cam.lookAt(aim.x, y, aim.z);
+    // close in, the camera may come down to a man's height, but over the roofs in town
+    cam.position.y = Math.max(cam.position.y, H(cam.position.x, cam.position.z) * ve + (dist >= 120 ? 25 : Math.max(1.6 + dist * .195, era && ctx.then() && era.clearOf(cam.position.x, cam.position.z)[0] !== cam.position.x ? 13 : 0))); cam.up.set(0, 1, 0); cam.lookAt(aim.x, y + (dist < 120 ? 1.1 * (1 - dist / 120) : 0), aim.z);
   } else { cam.position.set(me.x, H(me.x, me.z) * ve + 2.6 + me.up, me.z); cam.rotation.set(pitch, -yawView, 0, 'YXZ'); }
-  const v = free(), near_ = mode === 'air' ? Math.max(5, dist * .02) : .4; if (cam.near !== near_) cam.near = near_;
+  const v = free(), near_ = mode === 'air' ? dist < 120 ? Math.max(.4, dist * .042) : Math.max(5, dist * .02) : .4; if (cam.near !== near_) cam.near = near_;
   cam.setViewOffset(W, Hh, -(v.l - v.r) / 2, -(v.t - v.b) / 2, W, Hh); cam.updateMatrixWorld();
 }
 const short = a => ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
@@ -943,7 +946,7 @@ function watch(id, pin) {
 }
 const heatOf = (id, u) => u.x == null ? -9 : u.heat - (terr && terr.wood(u.x, u.z) > .5 ? 2.5 : 0) - Math.hypot(u.x - aim.x, u.z - aim.z) / 3000;
 function hottest(not) { let best = null, bh = -8; for (const id in units) { if (id === not) continue; const h = heatOf(id, units[id]); if (h > bh) { bh = h; best = id; } } return best; }
-function unfollow() { if (!follow) return; follow = null; ui(); }
+function unfollow() { fz = 1; if (!follow) return; follow = null; ui(); }
 function nextUnit() { // another unit that is engaged: the next one down the list by how much is going on
   const l = Object.keys(units).filter(id => units[id].x != null).sort((a, b) => heatOf(b, units[b]) - heatOf(a, units[a])), hot = l.filter(id => units[id].heat >= 1.5), from = hot.length > 1 ? hot : l, i = from.indexOf(follow?.id); if (from.length) watch(from[(i + 1) % from.length], true);
 }
@@ -951,7 +954,7 @@ function chase(dt, now) {
   if (!follow) return; const bt = ctx.bt(); if (!bt || !on) return unfollow();
   let u = units[follow.id]; const age = now - follow.t;
   if (!u || u.x == null || !follow.pin && age > 8500) { const b = hottest(); if (b && b !== follow.id && (!u || u.x == null || heatOf(b, units[b]) > heatOf(follow.id, u) + 1.5)) { if (!watch(b)) return; u = units[b]; } else if (!u || u.x == null) return; }
-  let dx = u.ax * follow.a + u.fx * follow.b, dz = u.az * follow.a + u.fz * follow.b; const l = Math.hypot(dx, dz) || 1, D = clamp(80 + u.len * .1, 110, 170), ty = Math.atan2(dx / l, -dz / l), off = -Math.sign(follow.a) * Math.min(u.len * .2, 110), mid = Math.hypot(u.cx - u.x, u.cz - u.z) < 40, tx = mid ? u.x + u.fx * 10 + u.ax * off : u.cx, tz = mid ? u.z + u.fz * 10 + u.az * off : u.cz, r = calm ? 1 : 1 - Math.exp(-dt * 2.6);
+  let dx = u.ax * follow.a + u.fx * follow.b, dz = u.az * follow.a + u.fz * follow.b; const l = Math.hypot(dx, dz) || 1, D = clamp(80 + u.len * .1, 110, 170) * fz, ahead = 10 * Math.min(1, fz), ty = Math.atan2(dx / l, -dz / l), off = -Math.sign(follow.a) * Math.min(u.len * .2, 110), mid = Math.hypot(u.cx - u.x, u.cz - u.z) < 40, tx = mid ? u.x + u.fx * ahead + u.ax * off : u.cx, tz = mid ? u.z + u.fz * ahead + u.az * off : u.cz, r = calm ? 1 : 1 - Math.exp(-dt * 2.6);
   const ox = aim.x, oz = aim.z, od = dist, oy = yawView, op = pitch; const gap = Math.hypot(tx - aim.x, tz - aim.z), far_ = clamp((gap - 120) / 1500, 0, 1); // going to a unit that is far off, it rises to see the way and comes down as it arrives
   aim.x += (tx - aim.x) * r; aim.z += (tz - aim.z) * r; dist = Math.exp(mix(Math.log(dist), Math.log(D + far_ * 900), r)); yawView += short(ty - yawView) * r; pitch += ((17 + far_ * 18) * RAD - pitch) * r; if (ve !== 1.8) ve = U.ve.value = Math.abs(ve - 1.8) < .01 ? 1.8 : mix(ve, 1.8, r);
   if (Math.abs(aim.x - ox) + Math.abs(aim.z - oz) > .02 || Math.abs(dist - od) > .05 || Math.abs(yawView - oy) + Math.abs(pitch - op) > 1e-4) dirty = true;
@@ -987,11 +990,15 @@ function pickUnit(cx, cy) {
     const dx = e[1].x - e[0].x, dy = e[1].y - e[0].y, k = clamp(((x - e[0].x) * dx + (y - e[0].y) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(e[0].x + dx * k - x, e[0].y + dy * k - y); if (d < bd) { bd = d; best = id; } }
   return best;
 }
+const NEARBY = 9; // the closest the camera comes to what it looks at, in metres: a few men fill the window
 const keep = () => { aim.x = clamp(aim.x, near.x0 + 1500, near.x1 - 1500); aim.z = clamp(aim.z, near.z0 + 1500, near.z1 - 1500); };
+// While following a unit, zooming brings the camera nearer to it or farther off and keeps following; far enough out, it lets go.
+let fz = 1;
+const zoomFollow = k => { if (!follow) return false; const n = fz * k; if (n > 4) return false; fz = Math.max(.07, n); glide = null; dirty = true; return true; };
 const zoom = (k, cx, cy) => {
-  unfollow(); glide = null; dirty = true;
-  if (mode === 'ground') { cam.fov = clamp(cam.fov * k, 7, 70); touched = true; return ui(); }
-  const p = cx != null && k < 1 && pick(cx, cy), n = clamp(dist * k, 120, 22000), f = 1 - n / dist; dist = n; if (p) { aim.x += (p[0] - aim.x) * f; aim.z += (p[1] - aim.z) * f; } keep();
+  if (zoomFollow(k)) return; unfollow(); glide = null; dirty = true;
+  if (mode === 'ground') { cam.fov = clamp(cam.fov * k, 2.5, 70); touched = true; return ui(); }
+  const p = cx != null && k < 1 && pick(cx, cy), n = clamp(dist * k, NEARBY, 22000), f = 1 - n / dist; dist = n; if (p) { aim.x += (p[0] - aim.x) * f; aim.z += (p[1] - aim.z) * f; } keep();
 };
 const turn = (a, b = 0) => { unfollow(); glide = null; dirty = true; touched = true; yawView += a; pitch = mode === 'air' ? clamp(pitch + b, 8 * RAD, 85 * RAD) : clamp(pitch + b, -1.2, 1.2); };
 function move(r, f) { // right and forward, in metres
@@ -1035,9 +1042,13 @@ box.append(pad, say, credit, tip3); const needle = pad.querySelector('#needle');
 // Left on automatic, the machine is tried for a moment when the 3D view first opens and the best level it keeps up with is chosen; a machine that draws without a graphics card gets Classic at once.
 const look3 = document.createElement('div'); look3.id = 'look3'; look3.style.cssText = 'position:absolute;right:12px;top:calc(var(--chipsb, 56px) + 4px);display:flex;gap:6px;align-items:center';
 look3.innerHTML = '<select data-c="gfx" aria-label="Graphics" title="How richly the 3D view is drawn. High needs a fair graphics card; Classic is the plain drawing and runs anywhere." style="height:34px;border:0;border-radius:6px;padding:0 8px;background:#14191cd0;color:#fff;font:600 13px \'Public Sans\',sans-serif;box-shadow:0 2px 8px #0003"><option value="auto">Graphics: automatic</option><option value="high">Graphics: High</option><option value="medium">Graphics: Medium</option><option value="low">Graphics: Low</option><option value="classic">Graphics: Classic</option></select>'; box.append(look3);
-const gfxSel = look3.firstChild, GFX = {high: 'High', medium: 'Medium', low: 'Low', classic: 'Classic'}, gfx = {want: 'auto', why: ''};
+const gfxSel = look3.firstChild, wxBtn = document.createElement('button'); wxBtn.dataset.c = 'wx'; wxBtn.style.cssText = "height:34px;border:0;border-radius:6px;padding:0 10px;font:600 13px 'Public Sans',sans-serif;box-shadow:0 2px 8px #0003;cursor:pointer"; look3.prepend(wxBtn);
+function wxTell() { wxBtn.textContent = wxOff ? 'Weather: off' : 'Weather: on'; wxBtn.setAttribute('aria-pressed', !wxOff); wxBtn.title = wxOff ? 'Fog, rain and darkness are cleared so that the troops can be seen. Click to show the hour and weather as they were recorded.' : 'Fog, rain and darkness are drawn as they were recorded. Click to clear them and see the troops.'; wxBtn.style.background = wxOff ? '#fff' : '#14191cd0'; wxBtn.style.color = wxOff ? '#14191c' : '#fff'; }
+wxBtn.onclick = () => { wxOff = !wxOff; kept('wx', wxOff ? 'off' : null); wxTell(); aimLight(); light.d = ''; dirty = true; };
+const GFX = {high: 'High', medium: 'Medium', low: 'Low', classic: 'Classic'}, gfx = {want: 'auto', why: ''};
 const kept = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} return null; };
 const software = () => { try { const e = gl.getContext().getExtension('WEBGL_debug_renderer_info'), r = e ? gl.getContext().getParameter(e.UNMASKED_RENDERER_WEBGL) : ''; return /swiftshader|llvmpipe|software|basic render/i.test(r); } catch (e) { return false; } };
+wxOff = kept('wx') === 'off'; wxTell();
 const gfxNow = () => look ? look.quality() : 'classic';
 function gfxTell() { const now = gfxNow(); gfxSel.options[0].textContent = 'Graphics: ' + GFX[now] + (look && look.probing ? ' (trying)' : ' (automatic)'); gfxSel.value = gfx.want; box.dataset.gfx = now; }
 // probed(level): look.js has finished trying the machine. 'classic' means even Low was too slow.
@@ -1052,7 +1063,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=d440d5e0f3'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=586f70d90b'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
@@ -1066,12 +1077,12 @@ pad.onclick = e => { const c = e.target.closest('button')?.dataset.c; if (!c) re
   if (c === 'l') smooth(-Math.PI / 6); if (c === 'r') smooth(Math.PI / 6); if (c === 'n') smooth(short(-yawView));
   if (c === 'follow') { if (follow) unfollow(); else { const b = hottest(); if (b) watch(b); } }
   if (c === 'next') nextUnit();
-  if (c === '+' || c === '-') { unfollow(); const k = c === '+' ? .62 : 1.6, d = dist, f = cam.fov; mode === 'air' ? tween(350, q => { dist = clamp(d * k ** q, 120, 22000); }) : tween(350, q => { cam.fov = clamp(f * k ** q, 7, 70); touched = true; }); } };
+  if (c === '+' || c === '-') { if (zoomFollow(c === '+' ? .62 : 1.6)) return; unfollow(); const k = c === '+' ? .62 : 1.6, d = dist, f = cam.fov; mode === 'air' ? tween(350, q => { dist = clamp(d * k ** q, NEARBY, 22000); }) : tween(350, q => { cam.fov = clamp(f * k ** q, 2.5, 70); touched = true; }); } };
 let hintT = 0;
 function ui() {
   const g = mode === 'ground'; pad.querySelector('[data-c=mode]').textContent = g ? 'Back to the air' : placing ? 'Cancel' : 'Stand on the ground'; canvas.classList.toggle('placing', placing); box.classList.toggle('gnd', g);
   const fb = pad.querySelector('[data-c=follow]'), nb = pad.querySelector('[data-c=next]'), battle = !!ctx.bt(); if (follow && !battle) follow = null; fb.hidden = !battle; nb.hidden = !follow; fb.setAttribute('aria-pressed', !!follow); if (!battle) tip3.hidden = true;
-  if (placing) say.textContent = 'Click the spot where you want to stand.'; else if (follow) say.textContent = `Following ${follow.name}${follow.name.endsWith('.') ? '' : '.'} Drag the view to take over.`; else if (!g) say.textContent = 'Drag to move. Right-drag to turn. Scroll to zoom.'; ctx.changed?.(); dirty = true;
+  if (placing) say.textContent = 'Click the spot where you want to stand.'; else if (follow) say.textContent = `Following ${follow.name}${follow.name.endsWith('.') ? '' : '.'} Scroll to zoom. Drag the view to take over.`; else if (!g) say.textContent = 'Drag to move. Right-drag to turn. Scroll to zoom.'; ctx.changed?.(); dirty = true;
 }
 
 // ---- drawing ----
