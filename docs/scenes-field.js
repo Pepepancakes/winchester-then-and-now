@@ -46,7 +46,7 @@ SCENES.bridge = {
     {id: 'joh', k: 'cc', seed: .082, name: 'Gen. Edward Johnson', track: [[0, P(22, 40), 'urge', 290], [10, null, 'trot'], [24, P(38, 2), 'urge', 290], [34, null, 'trot'], [50, P(24, -44), 'urge', 286], [60, null, 'gallop'], [70, P(40, -6), 'urge', 286]]},
     {id: 'mck', k: 'cc', seed: .038, name: 'Lt. Randolph McKim', to: 47, track: [[0, P(96, 14), 'walk'], [30, P(88, 12), 'stand', 286], [37, null, 'gallop'], [46, P(34, 7), 'stand', 286]]},
     {k: 'cc', seed: .038, from: 47, track: [[47, P(34, 7), 'empty', 286]]},
-    {id: 'mck2', k: 'c', officer: 1, seed: .038, name: 'Lt. Randolph McKim', from: 47, track: [[47, P(33, 5.4), 'run'], [49, P(33.4, 2), 'tend', 90], [52.5, null, 'run'], [59.5, P(2.2, 1.5), 'give', 286], [63, null, 'urge', 286], [68, null, 'give', 286], [74, null, 'urge', 286], [86, null, 'easy', 286]]},
+    {id: 'mck2', k: 'c', officer: 1, seed: .038, name: 'Lt. Randolph McKim', from: 47, track: [[47, P(33.8, 6.6), 'urge', 286, {lift: 1, rise: 0}], [48, P(33, 5.4), 'run'], [49.6, P(33.4, 2), 'tend', 90], [52.5, null, 'run'], [59.5, P(2.2, 1.5), 'give', 286], [63, null, 'urge', 286], [68, null, 'give', 286], [74, null, 'urge', 286], [86, null, 'easy', 286]]},
     {k: 'c', officer: 1, seed: .157, name: 'Lt. John Morgan', from: 40, track: [[40, P(40, -3), 'run'], [51, P(1.6, -1.6), 'hold', 300], [62, null, 'give', 300], [72, null, 'hold', 300]]},
     {id: 'con', k: 'c', officer: 1, seed: .33, name: 'Lt. C. S. Contee', track: [[0, P(5.4, 1.9), 'point', 286], [30, null, 'officer', 286], [40, null, 'knees', 286], [43, null, 'sit', 286]]},
     {k: 'c', plain: 1, seed: .61, name: 'The last gunner', hush: 999, track: [[0, P(-1.9, -1.4), 'hold', 16], [50, null, 'hold', 30]]},

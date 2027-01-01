@@ -10,8 +10,8 @@ const G = (x, z) => { let y = Y(x, z); if (S && S.rise) for (const r of S.rise) 
 let S = null, cue = null, key = null, t = 0, clock = 0, was = 0, hand = true, arrive = 0, drawing = false, tags = [], force = null;
 
 // what a man can be doing: [pose number in land.js, how its moment runs: 'go' by the ground covered (metres to a stride), 'once' (seconds it lasts), 'loop' (seconds to a round), 'fire']
-const ACT = {stand: [0], march: [57, 'go', 1.42], run: [58, 'go', 1.68], charge: [4, 'go', 1.68], low: [51, 'go', 1.68], hurt: [14, 'go', .95], crawl: [31, 'go', .8], bolt: [64, 'go', 1.68], walk: [59, 'go', 1.42], carrywalk: [8, 'go', 1.42], offwalk: [45, 'go', 1.42], bear: [47, 'go', 1.42], yieldwalk: [39, 'go', 1.42],
-  easy: [60, 'loop', 5], urge: [61, 'loop', 2.6], plead: [62, 'loop', 4], hold: [63, 'loop', 4], give: [65, 'loop', 4], fire: [2, 'fire'], kneelfire: [3, 'fire'], prone: [11, 'fire'], duck: [13], carry: [9], officer: [54], point: [44, 'loop', 3], guard: [33, 'loop', 3], tend: [49, 'loop', 4], lain: [50, 'loop', 5], dead: [50, 'still', .1], kneel: [48], stretcher: [46], yield: [38, 'loop', 4], sit: [30, 'loop', 5],
+const ACT = {stand: [0], march: [57, 'go', 1.42], run: [58, 'go', 1.68], charge: [4, 'go', 1.68], low: [51, 'go', 1.68], hurt: [14, 'go', .95], crawl: [31, 'go', .8], bolt: [64, 'go', 1.68], walk: [59, 'go', 1.42], carrywalk: [8, 'go', 1.42], offwalk: [45, 'go', 1.42], yieldwalk: [39, 'go', 1.42],
+  easy: [60, 'loop', 5], urge: [61, 'loop', 2.6], plead: [62, 'loop', 4], hold: [63, 'loop', 4], give: [65, 'loop', 4], ride: [66, 'loop', 6], fire: [2, 'fire'], kneelfire: [3, 'fire'], prone: [11, 'fire'], duck: [13], carry: [9], officer: [54], point: [44, 'loop', 3], guard: [33, 'loop', 3], tend: [49, 'loop', 4], lain: [50, 'loop', 5], dead: [67, 'still', 0], kneel: [48], stretcher: [46], bear: [46, 'loop', 4], bearwalk: [47, 'go', 1.42], yield: [38, 'loop', 4], sit: [30, 'loop', 5],
   situp: [29, 'once', 1.6], getup: [53, 'once', 2.6], drum: [55, 'loop', 1.4], drumwalk: [56, 'go', 1.42], fall0: [20, 'once'], fall1: [21, 'once'], fall2: [22, 'once'], fall3: [23, 'once'], sink: [24, 'once'], spin: [25, 'once'], knees: [26, 'once']};
 const RIDE = {stand: [0, 'loop', 9], walk: [1, 'go', 1.448], trot: [16, 'go', 2.5], gallop: [10, 'go', 4.2], urge: [13, 'loop', 2.4], slump: [14, 'loop', 3], empty: [15, 'loop', 6], rear: [9, 'once', 1.7], lead: [1, 'go', 1.448], bolt: [7, 'go', 4.2]};
 const SHOT = 20; // seconds between a man's shots, as in the battles
@@ -36,13 +36,20 @@ function shooting(x, y, z, yaw, at, since, seed, s, low) {
   if (age < was && age < since) heard('crack', x, z); return since < age ? .8 : v - n;
 }
 function people(a) {
-  if (t < (a.from ?? -1e9) || t > (a.to ?? 1e9)) return; const mounted = a.k === 'uc' || a.k === 'cc', o = on(a, t), c = o.k; if (c.hide) return; const A = (mounted ? RIDE : ACT)[c.act] || [0], seed = a.seed ?? .41, s = a.s || 1, y = G(o.x, o.z) + (c.lift || 0) * s + (a.lift || 0);
-  let ph = phase(A, o, A[1] === 'go' ? 0 : seed, s), pose = A[0], how = o.sp ? clamp(Math.min(o.age, o.left) * 3 + .15, 0, 1) : A[1] === 'go' ? 0 : 1; const bare = c.bare ?? a.bare; if (A[1] === 'fire') ph = shooting(o.x, y, o.z, o.yaw, t, o.age, seed, s, pose === 3);
+  if (t < (a.from ?? -1e9) || t > (a.to ?? 1e9)) return; const mounted = a.k === 'uc' || a.k === 'cc', o = on(a, t), c = o.k; if (c.hide) return; const A = (mounted ? RIDE : ACT)[c.act] || [0], seed = a.seed ?? .41, s = a.s || 1, n_ = a.keys[o.i + 1], up = c.rise != null && n_ ? mix(c.lift || 0, c.rise, clamp(o.age / (n_.at - c.at), 0, 1)) : c.lift || 0; if (c.on) aboard(S.who[c.on], c.f, c.r, o);
+  const ex = a.litter ? Math.sin(o.yaw) * .86 : 0, ez = a.litter ? -Math.cos(o.yaw) * .86 : 0, g1 = a.litter && G(o.x + ex, o.z + ez), g2 = a.litter && G(o.x - ex, o.z - ez); // a stretcher hangs between the men at its two ends
+  const y = (c.on ? DECK.y : a.litter ? (g1 + g2) / 2 : G(o.x, o.z)) + up * s + (a.lift || 0);
+  let ph = phase(A, o, A[1] === 'go' ? 0 : seed, s), pose = A[0], how = A[1] !== 'go' ? 1 : o.sp ? clamp(Math.min(o.age, o.left) * 3 + .15, 0, 1) : 0; const bare = c.bare ?? a.bare; if (A[1] === 'fire') ph = shooting(o.x, y, o.z, o.yaw, t, o.age, seed, s, pose === 3);
   if (A[1] === 'go' && !o.sp) { pose = a.folk ? 60 : 0; ph = clock / (mounted ? 9 : 5) + seed; ph -= Math.floor(ph); how = 1; }
-  q0.setFromAxisAngle(UPV, -o.yaw); if (c.act === 'lain' || c.act === 'dead' || /^(fall|sink|spin|knees|situp|getup)/.test(c.act)) slope(o.x, o.z);
+  q0.setFromAxisAngle(UPV, -o.yaw); if (a.litter) { if (!c.on) q0.multiply(q1.setFromAxisAngle(vx, Math.atan2(g1 - g2, 1.72))); } else if (c.act === 'lain' || c.act === 'dead' || /^(fall|sink|spin|knees|situp|getup)/.test(c.act)) slope(o.x, o.z);
   if (bare || a.officer || c.look || c.lean) { EX.on = true; EX.bare = !!bare; EX.role = a.officer ? 1 : a.plain ? 3 : null; EX.yaw = (c.look || 0) * RAD; EX.lean = c.lean || 0; }
-  place1(a.k, o.x, y, o.z, q0, s, pose, ph, seed, how); if (EX.on) plain(); a.x = o.x; a.z = o.z; a.y = y; a.yaw = o.yaw; a.pose = pose; a.act = c.act;
+  if (c.act === 'ride') how = clamp(o.left / .6, .3, 1); if (a.litter && !c.off && K.look?.()) K.look().thing(6, o.x, y - .05, o.z, q0, 1, .5);
+  place1(SEAT[a.k] && c.act === 'ride' && K.look?.() ? SEAT[a.k] : a.k, o.x, y, o.z, q0, s, pose, ph, seed, how); if (EX.on) plain(); a.x = o.x; a.z = o.z; a.y = y; a.yaw = o.yaw; a.pose = pose; a.act = c.act;
 }
+// Aboard a wagon: f metres ahead of its middle and r to the right, going where it goes.
+const DECK = {}, SEAT = {w: 'W', m: 'M'}; // a woman sitting has a shape of her own, her skirt over her knees
+function deck(w) { const o = on(w, t, DECK), fx = Math.sin(o.yaw), fz = -Math.cos(o.yaw); DECK.y = (G(o.x + fx * 1.2, o.z + fz * 1.2) + G(o.x - fx * 1.2, o.z - fz * 1.2)) / 2; return DECK; }
+function aboard(w, f, r, o) { deck(w); const s = Math.sin(DECK.yaw), c = Math.cos(DECK.yaw); o.x = DECK.x + s * f + c * r; o.z = DECK.z - c * f + s * r; o.yaw = DECK.yaw + (o.k.turned || 0) * RAD; }
 const slope = (x, z) => { const e = .8, v = new T.Vector3(G(x - e, z) - G(x + e, z), 2 * e, G(x, z - e) - G(x, z + e)).normalize(); q0.premultiply(q1.setFromUnitVectors(UPV, v)); };
 // A body of men: n of them in so many ranks about a track of its own, each a little late, a little out of place. fall: [from, to, what share of them go down].
 function body(a) {
@@ -72,7 +79,7 @@ function flags() { for (const f of S.flags || []) { let i = 0; while (i < f.by.l
 const box = (w, h, d, x, y, z, c, rx = 0) => [w, h, d, x, y, z, c, rx];
 function wheelG(r) { const P = []; for (let i = 0; i < 20; i++) { const a = i / 20 * 2 * Math.PI, g = new T.BoxGeometry(.07, .075, 2 * Math.PI * r / 20 * 1.12); g.rotateX(a); P.push([g, 0, 0, 0, Math.cos(a) * r, Math.sin(a) * r, '#2b2824']); } for (let i = 0; i < 7; i++) P.push([.045, r * 1.94, .055, 0, 0, 0, '#7a6540', i / 7 * Math.PI]); const hub = new T.CylinderGeometry(.1, .1, .22, 10); hub.rotateZ(Math.PI / 2); P.push([hub, 0, 0, 0, 0, 0, '#4b3c26']); return figure(P); }
 function ambulance() {
-  const g = new T.Group(), hood = new T.CylinderGeometry(.84, .84, 2.5, 18, 1, true, -Math.PI / 2, Math.PI); hood.rotateX(Math.PI / 2); hood.scale(1, .62, 1); const bow = z => { const b = new T.TorusGeometry(.85, .025, 5, 16, Math.PI); b.scale(1, .62, 1); return [b, 0, 0, 0, 1.92, z, '#8a7a55']; };
+  const g = new T.Group(), hood = new T.CylinderGeometry(.84, .84, 2.5, 18, 1, true, -Math.PI / 2, Math.PI); hood.rotateX(-Math.PI / 2); hood.scale(1, .62, 1); const bow = z => { const b = new T.TorusGeometry(.85, .025, 5, 16, Math.PI); b.scale(1, .62, 1); return [b, 0, 0, 0, 1.92, z, '#8a7a55']; };
   const parts = [box(1.44, .42, 2.7, 0, 1.12, .1, '#4d5a48'), box(1.56, .08, 2.8, 0, 1.36, .1, '#3b4638'), ...[-1, 1].flatMap(s => [box(.05, .56, 2.45, s * .8, 1.64, .2, '#d8d0b8'), box(.03, .34, .03, s * .5, 1.05, -1.5, '#2b2824')]), [hood, 0, 0, 0, 1.9, .2, '#ddd6c0'], bow(-1.05), bow(.2), bow(1.45), box(1.3, .1, .42, 0, 1.44, -1.28, '#6b5a3c'), box(1.3, .42, .06, 0, 1.66, -1.07, '#6b5a3c'), box(1.4, .34, .05, 0, 1.0, -1.72, '#4d5a48', -.25), box(.09, .09, 3.0, 0, .82, -2.8, '#6b5a3c'), box(1.7, .07, .09, 0, .84, -1.85, '#6b5a3c'), box(1.6, .09, .1, 0, .62, 1.0, '#2b2824'), box(1.6, .09, .1, 0, .5, -1.05, '#2b2824')];
   const m = new T.Mesh(figure(parts), cloth); m.castShadow = true; g.add(m); g.wheels = [[-.86, -1.05, .5], [.86, -1.05, .5], [-.86, 1.0, .64], [.86, 1.0, .64]].map(([x, z, r]) => { const w = new T.Mesh(wheelG(r - .03), cloth); w.position.set(x, r, z); w.r = r; w.castShadow = true; g.add(w); return w; }); scene.add(g); return g;
 }
@@ -86,7 +93,7 @@ function burn(f) { for (let i = 1; i < 7; i++) { const c = f.g.children[i], k = 
 function wagon(w) {
   const o = on(w, t), g = w.g; g.visible = t >= (w.from ?? -1e9) && !o.k.hide; if (!g.visible) return; const fx = Math.sin(o.yaw), fz = -Math.cos(o.yaw), a = G(o.x + fx * 1.2, o.z + fz * 1.2), b = G(o.x - fx * 1.2, o.z - fz * 1.2); g.position.set(o.x, (a + b) / 2, o.z); g.rotation.set(0, -o.yaw, 0); g.rotateX(Math.atan2(a - b, 2.4)); for (const q of g.wheels) q.rotation.x = -o.go / q.r; w.x = o.x; w.z = o.z; w.y = g.position.y; w.yaw = o.yaw;
   q0.setFromAxisAngle(UPV, -o.yaw); for (const e of [-1, 1]) { const x = o.x + fx * 3.75 + Math.cos(o.yaw) * e * .55, z = o.z + fz * 3.75 + Math.sin(o.yaw) * e * .55; let p = o.go / 1.448 + e * .12 + .5; p -= Math.floor(p); let i = clock / 7 + e * .2 + .5; i -= Math.floor(i); place1('uc', x, G(x, z), z, q0, 1, o.sp ? 6 : 15, o.sp ? p : i, e < 0 ? .84 : .23, 1); }
-  if (w.driver) { const x = o.x + fx * 1.25 - Math.cos(o.yaw) * .32, z = o.z + fz * 1.25 - Math.sin(o.yaw) * .32; place1(w.driver, x - fx * .9, g.position.y + .74, z - fz * .9, q0, .96, 30, .2, .31, 1); }
+  if (w.driver) { const x = o.x + fx * 1.28 - Math.cos(o.yaw) * .32, z = o.z + fz * 1.28 - Math.sin(o.yaw) * .32; place1(w.driver, x, g.position.y + 1.06, z, q0, .96, 66, clock / 6 % 1, .31, 1); }
 }
 
 // A gun served in a scene: shots: when it fires. It runs back at each shot and is rolled up again.
@@ -95,7 +102,7 @@ function gun(g) { let back = 0; const yaw = g.face * RAD, sx = Math.sin(yaw), sz
 
 // The rail fences along a lane are the map's guess. Where a scene needs the ground, they are taken down while it lasts: clear: [[x, z, how far round], ...].
 let taken = [];
-function fences(l) { for (const [b, i, x, y, z] of taken) { b.setXYZ(i, x, y, z); b.needsUpdate = true; } taken = []; for (const o of l && K.era()?.sets.rail?.list || []) { const a = o.m.geometry.attributes.iA, b = o.m.geometry.attributes.iB; for (let i = 0; i < a.count; i++) if (l.some(c => Math.hypot(a.getX(i) - c[0], a.getY(i) - c[1]) < c[2])) { taken.push([b, i, b.getX(i), b.getY(i), b.getZ(i)]); b.setXYZ(i, 0, 0, 0); b.needsUpdate = true; } } }
+function fences(l) { const E = K.era(); for (const [b, i, x, y, z] of taken) { b.setXYZ(i, x, y, z); b.needsUpdate = true; } taken = []; if (E) E.cleared = l || null; /* look-models.js takes down its modelled fences by this */  for (const o of l && K.era()?.sets.rail?.list || []) { const a = o.m.geometry.attributes.iA, b = o.m.geometry.attributes.iB; for (let i = 0; i < a.count; i++) if (l.some(c => Math.hypot(a.getX(i) - c[0], a.getY(i) - c[1]) < c[2])) { taken.push([b, i, b.getX(i), b.getY(i), b.getZ(i)]); ((E.lost ||= new Map()).get(b) || E.lost.set(b, {}).get(b))[i] = [b.getX(i), b.getY(i), b.getZ(i)]; b.setXYZ(i, 0, 0, 0); b.needsUpdate = true; } } }
 
 // Seen from far off the hills are drawn taller than they are. Coming down to a scene they sink to their true height, and what is built on them is laid again.
 const MAKE = {fences: f => fence(f.line), walls: f => wall(f.line, f.tall), fires: f => camp(f.at)};

@@ -3,15 +3,15 @@
 window.SCENES ||= {};
 {
 const litter = (t0, a, t1, b, face, seed, who = 'p', k = 'u') => { const r = face * Math.PI / 180, sx = Math.sin(r), sz = -Math.cos(r), at = (p, d) => [p[0] + sx * d, p[1] + sz * d]; return [
-  {k, bare: 1, seed, lift: .62, track: [[t0, a, 'dead', face + 180, {hide: 1}], [t0 + .1, a, 'dead', face + 180], [t1, b, 'dead', face + 180], [t1 + 2, b, 'dead', face + 180, {lift: -.5}]]},
-  ...[1.05, -1.25].map((d, i) => ({k: who, plain: 1, folk: who === 'v' ? 1 : 0, seed: seed + .17 + i * .21, track: [[t0, at(a, d), 'bear', face, {hide: 1}], [t0 + .1, at(a, d), 'bear', face], [t1, at(b, d), 'tend', face], [t1 + 3, at(b, d), 'walk'], [t1 + 24, a, 'walk', face + 180, {hide: 1}]]}))]; };
+  {k, bare: 1, litter: 1, seed, lift: .79, track: [[t0, a, 'dead', face, {hide: 1}], [t0 + .1, a, 'dead', face], [t1, b, 'dead', face, {rise: -.64}], [t1 + 1.6, b, 'dead', face, {lift: -.64}]]},
+  ...[1.24, -1.24].map((d, i) => ({k: who, plain: 1, folk: who === 'v' ? 1 : 0, seed: seed + .17 + i * .21, track: [[t0, at(a, d), 'bearwalk', face, {hide: 1}], [t0 + .1, at(a, d), 'bearwalk', face], [t1, at(b, d), 'kneel', face], [t1 + 3, at(b, d), 'walk'], [t1 + 24, a, 'walk', face + 180, {hide: 1}]]}))]; };
 // ======== Our war home ========
 // Mary Anna Jackson, Memoirs, 1895, pp. 210-211: midnight, Taylor's Hotel, her escort an old clergyman, soldiers silent on the sidewalk, a man in an overcoat with his cap down who follows her up the stairs and catches her from behind.
 SCENES.stage = {
   wagons: [{id: 'coach', driver: 'h', track: [[0, [-464, -528], 'walk'], [13, [-446.5, -566], 'stand', 25], [42, [-446.5, -566], 'walk'], [70, [-420, -624], 'stand', 25]]}],
   people: [
-    {id: 'anna', k: 'w', folk: 1, name: 'Mary Anna Jackson', seed: .15, track: [[0, [-449, -563], 'easy', 300, {hide: 1}], [15, [-449, -563.6], 'easy', 290], [18, [-449, -563.6], 'walk'], [26, [-454.4, -569.5], 'easy', 300, {look: -60}], [28, [-454.4, -569.5], 'easy', 300], [31.5, [-454.4, -569.5], 'hold', 300], [34, [-454.4, -569.5], 'hold', 120], [60, null, 'hold', 120]]},
-    {k: 'r', folk: 1, seed: .31, name: 'Her escort, an old clergyman', hush: 30, track: [[0, [-448.6, -561], 'easy', 300, {hide: 1}], [14, [-450.6, -562], 'give', 110], [18, [-450.6, -562], 'walk'], [26.5, [-456, -571], 'easy', 120]]},
+    {id: 'anna', k: 'w', folk: 1, name: 'Mary Anna Jackson', seed: .15, track: [[0, [-446.06, -566.13], 'ride', 25, {on: 'coach', f: .3, r: .35, lift: .95}], [15.2, [-446.99, -564.69], 'walk', 205, {lift: .95, rise: .45}], [16.2, [-447.31, -564.23], 'walk', 205, {lift: .45, rise: 0}], [17, [-447.59, -563.86], 'walk'], [18.6, [-449, -563.6], 'walk'], [26, [-454.4, -569.5], 'easy', 300, {look: -60}], [28, [-454.4, -569.5], 'easy', 300], [31.5, [-454.4, -569.5], 'hold', 300], [34, [-454.4, -569.5], 'hold', 120], [60, null, 'hold', 120]]},
+    {k: 'r', folk: 1, seed: .31, name: 'Her escort, an old clergyman', hush: 30, track: [[0, [-446.69, -566.42], 'ride', 25, {on: 'coach', f: .3, r: -.35, lift: .95}], [13.2, [-447.18, -564.77], 'walk', 205, {lift: .95, rise: .45}], [14, [-447.50, -564.31], 'walk', 205, {lift: .45, rise: 0}], [14.7, [-447.87, -563.99], 'walk'], [15.8, [-450.4, -562.2], 'give', 110], [18, [-450.6, -562], 'walk'], [26.5, [-456, -571], 'easy', 120]]},
     {id: 'jack', k: 'c', officer: 1, seed: .022, name: 'A man in an overcoat', to: 31, track: [[0, [-453.4, -559.6], 'easy', 90], [21, [-453.4, -559.6], 'offwalk'], [30.5, [-453.6, -568.7], 'hold', 310]]},
     {id: 'jack2', k: 'c', officer: 1, seed: .022, name: 'Gen. Jackson', from: 31, track: [[31, [-453.6, -568.7], 'hold', 310], [60, null, 'hold', 310]]},
     ...[[-454.8, -558.4, 70, .46], [-453.6, -557.4, 20, .63], [-455.6, -560, 90, .28], [-454.6, -556.4, 340, .81]].map(([x, z, f, seed], i) => ({k: 'c', plain: 1, seed, track: [[0, [x, z], i % 2 ? 'guard' : 'easy', f]]}))],
@@ -33,8 +33,8 @@ SCENES.council = {
   fires: [{at: [-508.6, -1021.8]}],
   people: [
     {id: 'jac', k: 'c', officer: 1, seed: .022, name: 'Gen. Jackson', to: 52, track: [[0, [-509.6, -1025.2], 'officer', 165], [6, [-509.6, -1025.2], 'point', 15], [14, [-509.6, -1025.2], 'officer', 165], [28, [-509.6, -1025.2], 'easy', 165], [40, null, 'give', 165], [52, null, 'easy', 165]]},
-    ...men.map(([x, z, f, seed, name], i) => ({k: 'c', officer: 1, seed, name, to: 52, track: [[0, [x, z], 'easy', f], [13 + i * 2, [x, z], i % 2 ? 'plead' : 'give', f], [25 + i, [x, z], 'easy', f], [30 + i, [x, z], 'offwalk'], [45 + i, [x + 16 + i, z + 24 + i * 2], 'easy', 150, {hide: 1}]]})),
-    {id: 'gra', k: 'r', folk: 1, seed: .125, name: 'Rev. James Graham', to: 52, track: [[0, [-500, -992], 'walk', null, {hide: 1}], [24, [-500, -992], 'walk'], [39, [-508.6, -1023.2], 'plead', 340], [44, null, 'easy', 335]]},
+    ...men.map(([x, z, f, seed, name], i) => ({k: 'c', officer: 1, seed, name, to: 52, track: [[0, [x, z], 'easy', f], [13 + i * 2, [x, z], i % 2 ? 'plead' : 'give', f], [25 + i, [x, z], 'easy', f], [30 + i, [x, z], 'offwalk'], [45 + i, [x + 16 + i, z + 24 + i * 2], 'offwalk'], [60 + i, [x + 24 + i, z + 42 + i * 2], 'easy', 150]]})),
+    {id: 'gra', k: 'r', folk: 1, seed: .125, name: 'Rev. James Graham', to: 52, track: [[0, [-494, -970], 'easy', 195], [7.5, null, 'walk'], [24, [-500, -992], 'walk'], [39, [-508.6, -1023.2], 'plead', 340], [44, null, 'easy', 335]]},
     // the walk down to the manse
     {id: 'jac2', k: 'c', officer: 1, seed: .022, name: 'Gen. Jackson', from: 52, track: [[52, [-500.5, -915], 'offwalk'], [72, [-508.5, -888.4], 'officer', 250], [76, [-508.5, -888.4], 'hold', 262], [84, [-508.5, -888.4], 'offwalk'], [98, [-504, -868], 'officer', 180]]},
     {id: 'gra2', k: 'r', folk: 1, seed: .125, name: 'Rev. James Graham', from: 52, track: [[52, [-502.1, -915.6], 'walk'], [72.5, [-510.4, -890], 'easy', 200], [85, null, 'plead', 170]]},
@@ -48,7 +48,7 @@ SCENES.council = {
 SCENES.knock = {
   people: [
     {id: 'laws', k: 'l', folk: 1, seed: .125, name: 'Thomas Laws', track: [[-26, [-392, -740], 'walk'], [0, [-388.5, -772], 'walk'], [12.5, [-386, -789], 'walk'], [17.5, [-380.7, -795.4], 'give', 111], [22, null, 'easy', 111], [26, null, 'give', 111], [33, null, 'easy', 111], [37, null, 'plead', 111], [45, null, 'easy', 111], [50, null, 'walk'], [55, [-384, -801], 'walk'], [75, [-374, -827], 'easy', 25]]},
-    {id: 'reb', k: 'w', folk: 1, seed: .094, name: 'Rebecca Wright', track: [[0, [-379, -794.8], 'easy', 291, {hide: 1}], [20, null, 'easy', 291], [27, null, 'give', 291], [33, null, 'hold', 291], [38, null, 'easy', 291], [44, null, 'plead', 291], [50, null, 'easy', 320], [66, null, 'easy', 335]]},
+    {id: 'reb', k: 'w', folk: 1, seed: .094, name: 'Rebecca Wright', track: [[0, [-377.3, -794.1], 'easy', 291, {hide: 1}], [18.4, null, 'walk', 291], [20, [-379, -794.8], 'easy', 291], [27, null, 'give', 291], [33, null, 'hold', 291], [38, null, 'easy', 291], [44, null, 'plead', 291], [50, null, 'easy', 320], [66, null, 'easy', 335]]},
     {k: 'c', seed: .46, track: [[0, [-390, -780], 'march'], [30, [-378, -818], 'stand', 30], [60, null, 'stand', 30]]}, {k: 'c', seed: .83, track: [[0, [-391, -780.6], 'march'], [30, [-379.2, -819], 'stand', 30], [60, null, 'stand', 30]]},
     {k: 'w', folk: 1, seed: .5, track: [[0, [-372, -829], 'walk'], [45, [-389, -786], 'easy', 200]]}],
   cams: {main: [[0, {on: 'laws', d: 9, yaw: 12, p: 9}], [19, {at: [-379.8, -795.1], d: 7.2, yaw: 150, p: 8, cut: 6}], [50, {at: [-381, -796.5], d: 8, yaw: 168, p: 9, cut: 7}]],
@@ -61,11 +61,11 @@ SCENES.evening = {
     {id: 'ens', k: 'u', seed: .31, track: [[0, [-390.8, -749], 'carrywalk'], [29, [-389.4, -789], 'carrywalk'], [65, [-374, -833], 'carry', 20]]},
     {id: 'she', k: 'uc', seed: .044, name: 'Gen. Sheridan', to: 17, track: [[0, [-387.5, -771], 'walk'], [14, [-383.2, -790.5], 'stand', 25]]}, {k: 'uc', seed: .156, name: 'Gen. Crook', to: 17, track: [[0, [-385.3, -769.5], 'walk'], [14.5, [-381.9, -787.4], 'stand', 25]]},
     {k: 'uc', seed: .044, from: 17, track: [[17, [-383.2, -790.5], 'empty', 25]]}, {k: 'uc', seed: .156, from: 17, track: [[17, [-381.9, -787.4], 'empty', 25]]},
-    {id: 'she2', k: 'u', officer: 1, seed: .078, name: 'Gen. Sheridan', from: 17, track: [[17, [-382.3, -791.4], 'offwalk'], [24, [-379.4, -797.3], 'officer', 185], [30, null, 'give', 185], [40, null, 'easy', 185], [46, null, 'plead', 185], [54, null, 'officer', 185]]},
-    {id: 'cro', k: 'u', officer: 1, seed: .082, name: 'Gen. Crook', from: 17, track: [[17, [-381, -788.6], 'offwalk'], [25, [-381.2, -793.6], 'officer', 120], [31, null, 'easy', 120]]},
+    {id: 'she2', k: 'u', officer: 1, seed: .078, name: 'Gen. Sheridan', from: 17, track: [[17, [-383.1, -790.6], 'hold', 115, {lift: 1, rise: 0}], [18.3, [-382.3, -791.4], 'offwalk'], [24, [-379.4, -797.3], 'officer', 185], [30, null, 'give', 185], [40, null, 'easy', 185], [46, null, 'plead', 185], [54, null, 'officer', 185]]},
+    {id: 'cro', k: 'u', officer: 1, seed: .082, name: 'Gen. Crook', from: 17, track: [[17, [-381.8, -787.5], 'hold', 115, {lift: 1, rise: 0}], [18.3, [-381, -788.6], 'offwalk'], [25, [-381.2, -793.6], 'officer', 120], [31, null, 'easy', 120]]},
     {k: 'u', seed: .36, from: 15, track: [[15, [-386, -786], 'march'], [19, [-384.4, -788.6], 'hold', 60]]},
-    {id: 'reb', k: 'w', folk: 1, seed: .094, name: 'Rebecca Wright', track: [[0, [-379, -795.1], 'easy', 291, {hide: 1}], [20, null, 'easy', 280], [27, null, 'easy', 345], [34, null, 'plead', 345], [47, null, 'easy', 345], [60, null, 'hold', 345]]},
-    {k: 'm', folk: 1, seed: .5, name: 'Her mother, Rachel', track: [[0, [-378.9, -793.6], 'easy', 300, {hide: 1}], [27, null, 'easy', 320]]}],
+    {id: 'reb', k: 'w', folk: 1, seed: .094, name: 'Rebecca Wright', track: [[0, [-377.3, -794.4], 'easy', 291, {hide: 1}], [18.4, null, 'walk', 291], [20, [-379, -795.1], 'easy', 280], [27, null, 'easy', 345], [34, null, 'plead', 345], [47, null, 'easy', 345], [60, null, 'hold', 345]]},
+    {k: 'm', folk: 1, seed: .5, name: 'Her mother, Rachel', track: [[0, [-377.2, -793.6], 'easy', 300, {hide: 1}], [25.4, null, 'walk', 291], [27, [-378.9, -793.6], 'easy', 320]]}],
   flags: [{kind: 'union', by: [[0, 'ens']]}],
   cams: {main: [[0, {at: [-384.5, -786], d: 15, yaw: 10, p: 11}], [22, {at: [-380, -795], d: 7.4, yaw: 128, p: 8, cut: 7}], [40, {at: [-379.8, -795.3], d: 6.2, yaw: 112, p: 8, cut: 9}]]}
 };
@@ -97,10 +97,10 @@ SCENES.bands = {
 // Randolph McKim, A Soldier's Recollections, pp. 101-104: that Sunday morning at Mrs. Lee's. The meeting at the door is ours.
 SCENES.breakfast = {
   people: [
-    {id: 'lee', k: 'm', folk: 1, seed: .15, name: 'Mary Greenhow Lee', track: [[0, [-297.6, -597.2], 'easy', 285], [12, null, 'urge', 285], [22, null, 'hold', 285], [32, null, 'easy', 285], [46, null, 'walk'], [48, [-296, -597], 'easy', 90, {hide: 1}]]},
-    {k: 'w', folk: 1, seed: .094, name: 'Laura Lee', track: [[0, [-298, -595.4], 'easy', 285], [13, null, 'urge', 285], [30, null, 'give', 285], [44, null, 'walk'], [46.5, [-296, -597], 'easy', 90, {hide: 1}]]},
-    {id: 'mck', k: 'c', seed: .038, name: 'Randolph McKim', track: [[0, [-306, -626], 'march'], [19, [-299.6, -598], 'easy', 105], [22, null, 'hold', 105], [32, null, 'easy', 105], [40, null, 'march'], [43, [-296, -597], 'stand', 105, {hide: 1}]]},
-    {k: 'c', seed: .46, track: [[0, [-307.2, -627], 'march'], [20, [-300.8, -596.4], 'easy', 95], [41, null, 'march'], [45, [-296, -597], 'stand', 95, {hide: 1}]]}, {k: 'c', seed: .72, track: [[0, [-307.8, -629], 'march'], [21, [-301.4, -599.2], 'easy', 110], [43, null, 'march'], [47.5, [-296, -597], 'stand', 95, {hide: 1}]]},
+    {id: 'lee', k: 'm', folk: 1, seed: .15, name: 'Mary Greenhow Lee', track: [[0, [-297.6, -597.2], 'easy', 285], [12, null, 'urge', 285], [22, null, 'hold', 285], [32, null, 'easy', 285], [46, null, 'walk'], [49, [-294.4, -597], 'easy', 90, {hide: 1}]]},
+    {k: 'w', folk: 1, seed: .094, name: 'Laura Lee', track: [[0, [-298, -595.4], 'easy', 285], [13, null, 'urge', 285], [30, null, 'give', 285], [44, null, 'walk'], [47.5, [-294.4, -597], 'easy', 90, {hide: 1}]]},
+    {id: 'mck', k: 'c', seed: .038, name: 'Randolph McKim', track: [[0, [-306, -626], 'march'], [19, [-299.6, -598], 'easy', 105], [22, null, 'hold', 105], [32, null, 'easy', 105], [40, null, 'march'], [44.4, [-294.4, -596.8], 'stand', 105, {hide: 1}]]},
+    {k: 'c', seed: .46, track: [[0, [-307.2, -627], 'march'], [20, [-300.8, -596.4], 'easy', 95], [41, null, 'march'], [46, [-294.4, -597], 'stand', 95, {hide: 1}]]}, {k: 'c', seed: .72, track: [[0, [-307.8, -629], 'march'], [21, [-301.4, -599.2], 'easy', 110], [43, null, 'march'], [48.8, [-294.4, -597], 'stand', 95, {hide: 1}]]},
     {k: 'w', folk: 1, seed: .3, track: [[0, [-307, -607], 'urge', 340]]}, {k: 'v', folk: 1, seed: .61, track: [[0, [-308.4, -606], 'urge', 350]]}],
   bodies: [{k: 'c', n: 30, ranks: 10, gap: .9, deep: 1.4, open: .8, seed: 5, lag: 2, track: [[0, [-309, -650], 'march'], [60, [-322, -572], 'march', 190]]}],
   cams: {main: [[0, {at: [-300.5, -601], d: 15, yaw: 62, p: 10}], [20, {at: [-299, -597.5], d: 8, yaw: 72, p: 9, cut: 9}]]}
