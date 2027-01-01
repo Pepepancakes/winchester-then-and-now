@@ -8,7 +8,7 @@ const litter = (t0, a, t1, b, face, seed, who = 'p', k = 'u') => { const r = fac
 // ======== Our war home ========
 // Mary Anna Jackson, Memoirs, 1895, pp. 210-211: midnight, Taylor's Hotel, her escort an old clergyman, soldiers silent on the sidewalk, a man in an overcoat with his cap down who follows her up the stairs and catches her from behind.
 SCENES.stage = {
-  wagons: [{id: 'coach', driver: 'h', track: [[0, [-464, -528], 'walk'], [13, [-446.5, -566], 'stand', 25], [42, [-446.5, -566], 'walk'], [70, [-420, -624], 'stand', 25]]}],
+  wagons: [{id: 'coach', driver: 'h', track: [[0, [-464, -528], 'walk'], [13, [-446.5, -566], 'stand', 25], [42, [-446.5, -566], 'walk'], [70, [-436.5, -622], 'stand', 16]]}],
   people: [
     {id: 'anna', k: 'w', folk: 1, name: 'Mary Anna Jackson', seed: .15, track: [[0, [-446.06, -566.13], 'ride', 25, {on: 'coach', f: .3, r: .35, lift: .95}], [15.2, [-446.99, -564.69], 'walk', 205, {lift: .95, rise: .45}], [16.2, [-447.31, -564.23], 'walk', 205, {lift: .45, rise: 0}], [17, [-447.59, -563.86], 'walk'], [18.6, [-449, -563.6], 'walk'], [26, [-454.4, -569.5], 'easy', 300, {look: -60}], [28, [-454.4, -569.5], 'easy', 300], [31.5, [-454.4, -569.5], 'hold', 300], [34, [-454.4, -569.5], 'hold', 120], [60, null, 'hold', 120]]},
     {k: 'r', folk: 1, seed: .31, name: 'Her escort, an old clergyman', hush: 30, track: [[0, [-446.69, -566.42], 'ride', 25, {on: 'coach', f: .3, r: -.35, lift: .95}], [13.2, [-447.18, -564.77], 'walk', 205, {lift: .95, rise: .45}], [14, [-447.50, -564.31], 'walk', 205, {lift: .45, rise: 0}], [14.7, [-447.87, -563.99], 'walk'], [15.8, [-450.4, -562.2], 'give', 110], [18, [-450.6, -562], 'walk'], [26.5, [-456, -571], 'easy', 120]]},
@@ -36,8 +36,8 @@ SCENES.council = {
     ...men.map(([x, z, f, seed, name], i) => ({k: 'c', officer: 1, seed, name, to: 52, track: [[0, [x, z], 'easy', f], [13 + i * 2, [x, z], i % 2 ? 'plead' : 'give', f], [25 + i, [x, z], 'easy', f], [30 + i, [x, z], 'offwalk'], [45 + i, [x + 16 + i, z + 24 + i * 2], 'offwalk'], [60 + i, [x + 24 + i, z + 42 + i * 2], 'easy', 150]]})),
     {id: 'gra', k: 'r', folk: 1, seed: .125, name: 'Rev. James Graham', to: 52, track: [[0, [-494, -970], 'easy', 195], [7.5, null, 'walk'], [24, [-500, -992], 'walk'], [39, [-508.6, -1023.2], 'plead', 340], [44, null, 'easy', 335]]},
     // the walk down to the manse
-    {id: 'jac2', k: 'c', officer: 1, seed: .022, name: 'Gen. Jackson', from: 52, track: [[52, [-500.5, -915], 'offwalk'], [72, [-508.5, -888.4], 'officer', 250], [76, [-508.5, -888.4], 'hold', 262], [84, [-508.5, -888.4], 'offwalk'], [98, [-504, -868], 'officer', 180]]},
-    {id: 'gra2', k: 'r', folk: 1, seed: .125, name: 'Rev. James Graham', from: 52, track: [[52, [-502.1, -915.6], 'walk'], [72.5, [-510.4, -890], 'easy', 200], [85, null, 'plead', 170]]},
+    {id: 'jac2', k: 'c', officer: 1, seed: .022, name: 'Gen. Jackson', from: 52, track: [[52, [-500.5, -915], 'offwalk'], [64.5, [-499.6, -896.5], 'offwalk'], [72, [-508.5, -888.4], 'officer', 250], [76, [-508.5, -888.4], 'hold', 262], [84, [-508.5, -888.4], 'offwalk'], [98, [-504, -868], 'officer', 180]]},
+    {id: 'gra2', k: 'r', folk: 1, seed: .125, name: 'Rev. James Graham', from: 52, track: [[52, [-501.9, -916.4], 'walk'], [65.5, [-500.6, -896], 'walk'], [72.5, [-510.4, -890], 'easy', 200], [85, null, 'plead', 170]]},
     {id: 'mgr', k: 'w', folk: 1, seed: .125, name: 'Mrs. Graham', from: 52, track: [[52, [-512.4, -886.6], 'easy', 60], [75, [-510.3, -887.7], 'hold', 80], [85, null, 'easy', 170]]},
     {k: 'v', folk: 1, s: .66, seed: .4, from: 52, track: [[52, [-511.8, -885], 'easy', 60], [76, null, 'urge', 70]]}, {k: 'v', folk: 1, s: .55, seed: .68, from: 52, track: [[52, [-512.6, -884.2], 'easy', 60], [77, null, 'urge', 70]]}],
   cams: {main: [[0, {at: [-508.6, -1022], d: 12.5, yaw: 330, p: 11}], [30, {at: [-509, -1023.5], d: 9, yaw: 320, p: 9, cut: 9}], [56, {at: [-506.5, -894], d: 19, yaw: 290, p: 11, cut: 9}], [75, {at: [-509.5, -888], d: 9.5, yaw: 282, p: 9, cut: 8}]],
@@ -59,7 +59,7 @@ SCENES.evening = {
   bodies: [{k: 'u', n: 44, ranks: 11, gap: .8, deep: 1.2, seed: 6, track: [[0, [-391, -742], 'march'], [34, [-389.5, -788], 'march'], [70, [-375, -832], 'stand', 20]]}],
   people: [
     {id: 'ens', k: 'u', seed: .31, track: [[0, [-390.8, -749], 'carrywalk'], [29, [-389.4, -789], 'carrywalk'], [65, [-374, -833], 'carry', 20]]},
-    {id: 'she', k: 'uc', seed: .044, name: 'Gen. Sheridan', to: 17, track: [[0, [-387.5, -771], 'walk'], [14, [-383.2, -790.5], 'stand', 25]]}, {k: 'uc', seed: .156, name: 'Gen. Crook', to: 17, track: [[0, [-385.3, -769.5], 'walk'], [14.5, [-381.9, -787.4], 'stand', 25]]},
+    {id: 'she', k: 'uc', seed: .044, name: 'Gen. Sheridan', to: 17, track: [[0, [-390.4, -769], 'walk'], [14, [-383.2, -790.5], 'stand', 25]]}, {k: 'uc', seed: .156, name: 'Gen. Crook', to: 17, track: [[0, [-388.4, -767], 'walk'], [14.5, [-381.9, -787.4], 'stand', 25]]},
     {k: 'uc', seed: .044, from: 17, track: [[17, [-383.2, -790.5], 'empty', 25]]}, {k: 'uc', seed: .156, from: 17, track: [[17, [-381.9, -787.4], 'empty', 25]]},
     {id: 'she2', k: 'u', officer: 1, seed: .078, name: 'Gen. Sheridan', from: 17, track: [[17, [-383.1, -790.6], 'hold', 115, {lift: 1, rise: 0}], [18.3, [-382.3, -791.4], 'offwalk'], [24, [-379.4, -797.3], 'officer', 185], [30, null, 'give', 185], [40, null, 'easy', 185], [46, null, 'plead', 185], [54, null, 'officer', 185]]},
     {id: 'cro', k: 'u', officer: 1, seed: .082, name: 'Gen. Crook', from: 17, track: [[17, [-381.8, -787.5], 'hold', 115, {lift: 1, rise: 0}], [18.3, [-381, -788.6], 'offwalk'], [25, [-381.2, -793.6], 'officer', 120], [31, null, 'easy', 120]]},
@@ -79,17 +79,17 @@ SCENES.courthouse = {
     ...[[-431.2, -493.6, .33, 190, 'u'], [-430.4, -485.6, .61, 200, 'u'], [-431.4, -487.6, .87, 170, 'c']].map(([x, z, seed, f, k]) => ({k, bare: 1, plain: 1, seed, track: [[0, [x, z], 'lain', f]]})),
     {k: 's', folk: 1, seed: .18, name: 'A surgeon', track: [[0, [-431.8, -489], 'tend', 130], [26, [-431.8, -489], 'walk'], [30, [-433.4, -488.6], 'tend', 250]]},
     {k: 'u', seed: .42, track: [[0, [-441, -495.5], 'guard', 285]]}, {k: 'u', seed: .8, track: [[0, [-441.6, -485.4], 'guard', 285]]},
-    {k: 'u', plain: 1, seed: .26, track: [[0, [-444, -483.6], 'sit', 250]]}, {k: 'u', plain: 1, seed: .69, track: [[0, [-446, -482.6], 'sit', 210]]}],
+    {k: 'u', plain: 1, seed: .26, track: [[0, [-444, -483.6], 'sit', 250]]}, {k: 'u', plain: 1, seed: .69, track: [[0, [-446.4, -485.4], 'sit', 210]]}],
   cams: {main: [[0, {at: [-448, -493], d: 15, yaw: 84, p: 11}], [22, {on: 'cor', d: 11, yaw: 92, p: 10, cut: 9}], [42, {at: [-434.5, -490], d: 9, yaw: 82, p: 11, cut: 8}]]}
 };
 // Mrs. Graham to Mrs. Jackson, April 3, 1862: the Union army coming in "marching to the music of their brass bands". Drums stand for the bands.
 SCENES.bands = {
   stars: 34,
-  bodies: [{k: 'u', n: 132, ranks: 33, gap: .85, deep: 1.25, seed: 9, track: [[0, [-473, -937], 'march', 207], [110, [-543, -800], 'march', 207]]}],
+  bodies: [{k: 'u', n: 132, ranks: 33, gap: .85, deep: 1.25, seed: 9, track: [[0, [-473, -937], 'march', 200], [110, [-526, -791], 'march', 200]]}],
   people: [
-    ...[0, 1, 2, 3, 4, 5].map(i => ({k: 'u', plain: 1, seed: .13 + i * .15, track: [[0, [-475.5 + (i % 3) * .95 - (i > 2 ? .6 : 0) , -932.5 + (i % 3) * .5 - (i > 2 ? 1.5 : 0)], 'drumwalk', 207], [110, [-545.5 + (i % 3) * .95 - (i > 2 ? .6 : 0), -795.5 + (i % 3) * .5 - (i > 2 ? 1.5 : 0)], 'drum', 207]]})),
-    {id: 'off', k: 'uc', seed: .099, track: [[0, [-478, -926], 'walk'], [110, [-548, -789], 'stand', 207]]},
-    {id: 'ens', k: 'u', seed: .31, track: [[0, [-476.8, -929.6], 'carrywalk'], [110, [-546.8, -792.6], 'carry', 207]]},
+    ...[0, 1, 2, 3, 4, 5].map(i => ({k: 'u', plain: 1, seed: .13 + i * .15, track: [[0, [-475.5 + (i % 3) * .95 - (i > 2 ? .6 : 0) , -932.5 + (i % 3) * .5 - (i > 2 ? 1.5 : 0)], 'drumwalk', 200], [110, [-528.5 + (i % 3) * .95 - (i > 2 ? .6 : 0), -786.5 + (i % 3) * .5 - (i > 2 ? 1.5 : 0)], 'drum', 200]]})),
+    {id: 'off', k: 'uc', seed: .099, track: [[0, [-478, -926], 'walk'], [110, [-531, -780], 'stand', 200]]},
+    {id: 'ens', k: 'u', seed: .31, track: [[0, [-476.8, -929.6], 'carrywalk'], [110, [-529.8, -783.6], 'carry', 200]]},
     {id: 'mgr', k: 'w', folk: 1, seed: .125, name: 'Mrs. Graham', track: [[0, [-512.2, -886.4], 'easy', 70], [30, null, 'easy', 100]]}, {k: 'v', folk: 1, s: .6, seed: .4, track: [[0, [-511, -885], 'easy', 60]]}, {k: 'r', folk: 1, seed: .125, track: [[0, [-513, -887.8], 'easy', 70]]}],
   flags: [{kind: 'union', by: [[0, 'ens']]}],
   cams: {main: [[0, {at: [-500, -893], d: 26, yaw: 322, p: 12}], [28, {at: [-510.5, -886.5], d: 10, yaw: 116, p: 8, cut: 9}]]}
@@ -100,7 +100,7 @@ SCENES.breakfast = {
     {id: 'lee', k: 'm', folk: 1, seed: .15, name: 'Mary Greenhow Lee', track: [[0, [-297.6, -597.2], 'easy', 285], [12, null, 'urge', 285], [22, null, 'hold', 285], [32, null, 'easy', 285], [46, null, 'walk'], [49, [-294.4, -597], 'easy', 90, {hide: 1}]]},
     {k: 'w', folk: 1, seed: .094, name: 'Laura Lee', track: [[0, [-298, -595.4], 'easy', 285], [13, null, 'urge', 285], [30, null, 'give', 285], [44, null, 'walk'], [47.5, [-294.4, -597], 'easy', 90, {hide: 1}]]},
     {id: 'mck', k: 'c', seed: .038, name: 'Randolph McKim', track: [[0, [-306, -626], 'march'], [19, [-299.6, -598], 'easy', 105], [22, null, 'hold', 105], [32, null, 'easy', 105], [40, null, 'march'], [44.4, [-294.4, -596.8], 'stand', 105, {hide: 1}]]},
-    {k: 'c', seed: .46, track: [[0, [-307.2, -627], 'march'], [20, [-300.8, -596.4], 'easy', 95], [41, null, 'march'], [46, [-294.4, -597], 'stand', 95, {hide: 1}]]}, {k: 'c', seed: .72, track: [[0, [-307.8, -629], 'march'], [21, [-301.4, -599.2], 'easy', 110], [43, null, 'march'], [48.8, [-294.4, -597], 'stand', 95, {hide: 1}]]},
+    {k: 'c', seed: .46, track: [[0, [-307.2, -627], 'march'], [20, [-300.8, -596.4], 'easy', 95], [41, null, 'march'], [46, [-294.4, -597], 'stand', 95, {hide: 1}]]}, {k: 'c', seed: .72, track: [[0, [-305, -630.5], 'march'], [21, [-301.4, -599.2], 'easy', 110], [43, null, 'march'], [48.8, [-294.4, -597], 'stand', 95, {hide: 1}]]},
     {k: 'w', folk: 1, seed: .3, track: [[0, [-307, -607], 'urge', 340]]}, {k: 'v', folk: 1, seed: .61, track: [[0, [-308.4, -606], 'urge', 350]]}],
   bodies: [{k: 'c', n: 30, ranks: 10, gap: .9, deep: 1.4, open: .8, seed: 5, lag: 2, track: [[0, [-309, -650], 'march'], [60, [-322, -572], 'march', 190]]}],
   cams: {main: [[0, {at: [-300.5, -601], d: 15, yaw: 62, p: 10}], [20, {at: [-299, -597.5], d: 8, yaw: 72, p: 9, cut: 9}]]}
@@ -110,7 +110,7 @@ SCENES.welcome = {
   bodies: [{k: 'c', n: 60, ranks: 15, gap: 1.2, deep: 1.9, open: 1.6, seed: 8, lag: 2.5, track: [[0, [-474, -506], 'run', null, {mix: ['run', 'run', 'low', 'march']}], [46, [-418, -622], 'run', 25]]},
     {k: 'u', n: 26, ranks: 9, gap: 1.6, deep: 2.6, open: 2.4, seed: 14, lag: 2, track: [[0, [-442, -572], 'run', null, {mix: ['run', 'bolt', 'run']}], [30, [-404, -652], 'run', 25, {hide: 1}]]}],
   people: [
-    {id: 'wor', k: 'c', seed: .46, name: 'Sgt. John Worsham', track: [[0, [-472, -512], 'run'], [21, [-449.6, -558], 'march'], [24, [-448, -561], 'hold', 300], [34, null, 'easy', 300], [38, null, 'run'], [60, [-424, -610], 'run', 25]]},
+    {id: 'wor', k: 'c', seed: .46, name: 'Sgt. John Worsham', track: [[0, [-472, -512], 'run'], [21, [-449.6, -558], 'march'], [24, [-448, -561], 'hold', 300], [34, null, 'easy', 300], [38, null, 'run'], [42.6, [-448.8, -574.5], 'run'], [56, [-438.5, -612], 'run', 16]]},
     {k: 'w', folk: 1, seed: .38, track: [[0, [-456, -566], 'urge', 120], [18, null, 'walk'], [24, [-449.3, -561.6], 'hold', 105], [36, null, 'urge', 60]]}, {k: 'v', folk: 1, seed: .82, track: [[0, [-456.4, -563], 'urge', 110], [20, null, 'walk'], [26, [-449.8, -559.8], 'hold', 120], [37, null, 'urge', 40]]},
     {k: 'w', folk: 1, seed: .6, track: [[0, [-455, -570], 'urge', 130]]}, {k: 'v', folk: 1, s: .6, seed: .2, track: [[0, [-453.5, -566.4], 'urge', 130], [23, null, 'walk'], [28, [-450, -563], 'urge', 130]]}, {k: 'w', folk: 1, s: .55, seed: .9, track: [[0, [-454.4, -565], 'urge', 120]]},
     {k: 'm', folk: 1, seed: .5, track: [[0, [-456.6, -559], 'plead', 100]]}],

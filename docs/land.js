@@ -196,7 +196,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=f7b6189e7f').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=1c7581b2b6').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash, rows}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -452,7 +452,7 @@ const n = {}, eye = new T.Vector3(), side3 = new T.Vector3(), spin = new T.Quate
 // What is laid over a man's movement for this one figure (High, Medium, Low): a second movement (to, its moment tp) by the weight w (below 0: legs only), his head turned by yaw, his body bent forward by lean, his cap gone (bare), his part (role 1 an officer).
 const EX = {on: false, to: null, tp: 0, w: 0, yaw: 0, lean: 0, bare: false, role: null}, plain = () => { EX.on = false; EX.to = null; EX.tp = EX.w = EX.yaw = EX.lean = 0; EX.bare = false; EX.role = null; };
 // Classic knows none of the movements from 33 up: [the nearest old one, how].
-const PLAIN = {33: [4, 0], 34: [4, 0], 35: [4, 0], 36: [4, 0], 37: [4, 0], 38: [5, 1], 39: [8, 1], 42: [9, 1], 43: [8, 1], 44: [5, 1], 45: [8, 1], 46: [5, 1], 47: [8, 1], 48: [13, 1], 49: [13, 1], 50: [13, 1], 51: [10, 1], 52: [13, 1], 53: [13, 1], 54: [5, 1], 55: [5, 1], 56: [8, 1], 57: [1, 1], 58: [10, 1], 66: [13, 1], 67: [13, 1]};
+const PLAIN = {33: [4, 0], 34: [4, 0], 35: [4, 0], 36: [4, 0], 37: [4, 0], 38: [5, 1], 39: [8, 1], 42: [9, 1], 43: [8, 1], 44: [5, 1], 45: [8, 1], 46: [5, 1], 47: [8, 1], 48: [13, 1], 49: [13, 1], 50: [13, 1], 51: [10, 1], 52: [13, 1], 53: [13, 1], 54: [5, 1], 55: [5, 1], 56: [8, 1], 57: [1, 1], 58: [10, 1], 66: [13, 1], 67: [13, 1], 68: [13, 1]};
 function place1(k, x, y, z, q, s, pose = 0, phase = 0, chance = 0, how = 1) {
   const dx = x - cam.position.x, dy = y - cam.position.y, dz = z - cam.position.z; const deep = dx * eye.x + dy * eye.y + dz * eye.z; if (deep < -5 * s || Math.abs(dx * side3.x + dy * side3.y + dz * side3.z) > Math.max(0, deep) * wideTan + 5 * s) return;
   if (seenBy) seenBy.push(k, x, z, s, pose, phase); if (seenAll) seenAll.push([k, x, z, s, pose, phase, how, 2 * Math.atan2(q.y, q.w), chance, EX.w ? EX.to : null, EX.w, EX.yaw, EX.lean, y, who]);
@@ -1300,7 +1300,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=f7b6189e7f'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=1c7581b2b6'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
