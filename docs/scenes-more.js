@@ -363,23 +363,23 @@ SCENES.shunned = {
   cams: {main: [[0, {at: [-393, -769], d: 11, yaw: 338, p: 9}], [14, {at: [-383, -790], d: 10, yaw: 12, p: 9, cut: 8}], [30, {at: [-382.6, -796], d: 9, yaw: 128, p: 9, cut: 8}], [48, {at: [-390, -782], d: 19, yaw: 212, p: 11, cut: 9}]]}
 };
 // ======== Lay me down and save the flag ========
-// Eddy, 1865, pp. 578-579: she "travelled day and night" with her nephew, more than a hundred miles; the 1908 paper: she bought an ambulance wagon and drove all night. Her road isn't recorded. This is the old road from Bath where it comes down toward Winchester.
+// Eddy, 1865, pp. 578-579: she "travelled day and night" with her nephew, more than a hundred miles; the 1908 paper: she bought a wagon and drove all night with Russell. Both name only him with her; who held the reins is not recorded, and a reader of the story says it was him. Her road isn't recorded. This is the old road from Bath where it comes down toward Winchester.
 { const R = from([-3728, -7397], 171), B = from([-3666, -7013], 351);
 SCENES.nightroad = {
   stars: 35, hour: 2.5, clear: [[...R(90), 170]],
-  wagons: [{id: 'amb', driver: 'h', lamp: 1, track: [[0, R(-60), 'trot'], [34, R(44), 'walk'], [46, R(62), 'trot'], [96, R(214), 'trot', 171]]}],
+  wagons: [{id: 'amb', lamp: 1, track: [[0, R(-60), 'trot'], [34, R(44), 'walk'], [46, R(62), 'trot'], [96, R(214), 'trot', 171]]}],
   people: [
     {id: 'mar', k: 'm', folk: 1, name: 'Marian Mulligan', seed: .15, track: [[0, R(-60), 'ride', 171, {on: 'amb', f: 1.28, r: .34, lift: 1.06}]]},
-    {id: 'rus', k: 'uc', name: 'Lt. Martin Russell', side: 'u', seed: .149, track: [[0, R(-50, 2.2), 'trot'], [34, R(53, 2.2), 'walk'], [46, R(71, 2.4), 'trot'], [96, R(224, 2.2), 'trot', 171]]}],
+    {id: 'rus', k: 'u', officer: 1, s: .96, name: 'Lt. Martin Russell', side: 'u', seed: .149, track: [[0, R(-60), 'ride', 171, {on: 'amb', f: 1.28, r: -.32, lift: 1.06}]]}],
   cams: {main: [[0, {on: 'amb', d: 17, yaw: 140, p: 8}], [20, {on: 'amb', d: 9.5, yaw: 318, p: 7, cut: 10}], [40, {on: 'amb', d: 15, yaw: 236, p: 9, cut: 11}], [60, {on: 'amb', d: 26, yaw: 190, p: 12, cut: 12}]]}
 };
 // Eddy, p. 579: she got a coffin and took him away in the ambulance she had come in, by Hancock.
 SCENES.homeward = {
   stars: 35, hour: 9, clear: [[...R(300), 170]],
-  wagons: [{id: 'amb', driver: 'h', coffin: 1, track: [[0, B(0), 'walk'], [70, B(112), 'walk', 351]]}],
+  wagons: [{id: 'amb', coffin: 1, track: [[0, B(0), 'walk'], [70, B(112), 'walk', 351]]}],
   people: [
     {id: 'mar', k: 'm', folk: 1, name: 'Marian Mulligan', seed: .15, track: [[0, B(0), 'ride', 351, {on: 'amb', f: 1.28, r: .34, lift: 1.06}]]},
-    {id: 'rus', k: 'uc', name: 'Lt. Martin Russell', side: 'u', seed: .149, track: [[0, B(-7, 1), 'walk'], [70, B(104, 1), 'walk', 351]]},
+    {id: 'rus', k: 'u', officer: 1, s: .96, name: 'Lt. Martin Russell', side: 'u', seed: .149, track: [[0, B(0), 'ride', 351, {on: 'amb', f: 1.28, r: -.32, lift: 1.06}]]},
     ...crowd(B, [[44, -7, 'v', 1, .33, 'hold', 80], [45.4, -7.4, 'w', 1, .6, 'hold', 80]])],
   cams: {main: [[0, {on: 'amb', d: 11, yaw: 318, p: 11}], [14, {on: 'amb', d: 11, yaw: 196, p: 8, cut: 9}], [30, {on: 'amb', d: 24, yaw: 340, p: 11, cut: 12}]]}
 }; }

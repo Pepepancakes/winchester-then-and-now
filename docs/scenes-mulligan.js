@@ -107,10 +107,10 @@ SCENES.house = {
 // ---- Early's pass ---- Marian Mulligan and Lt. Martin Russell stopped at the Confederate lines and let through. The order is on record; where and when it was shown, and to whom, is not. It is drawn on the Martinsburg Pike before sunrise.
 SCENES.pass = {
   clear: [[1560, -4013, 14]],
-  wagons: [{id: 'amb', driver: 'h', track: [[0, [1590, -4021], 'walk'], [17, [1569.6, -4006.7], 'stand', 235], [51, [1569.6, -4006.7], 'walk'], [90, [1523, -3974], 'stand', 235]]}],
+  wagons: [{id: 'amb', track: [[0, [1590, -4021], 'walk'], [17, [1569.6, -4006.7], 'stand', 235], [51, [1569.6, -4006.7], 'walk'], [90, [1523, -3974], 'stand', 235]]}],
   people: [
     {id: 'mar', k: 'm', folk: 1, name: 'Marian Mulligan', seed: .15, track: [[0, [1568.36, -4006.24], 'ride', 235, {on: 'amb', f: 1.28, r: .34, lift: 1.06}], [18.4, [1568.09, -4006.07], 'walk', 300, {lift: 1.05}], [19.3, [1567.75, -4006.38], 'walk', 325, {lift: 1.05, rise: .5}], [20.1, [1567.48, -4006.68], 'walk', 325, {lift: .5, rise: 0}], [20.9, [1567.18, -4007.02], 'walk'], [24.5, [1566.9, -4007.9], 'give', 240], [32, [1566.9, -4007.9], 'plead', 240], [45, [1566.9, -4007.9], 'walk'], [47.6, [1567.18, -4007.02], 'walk', 145, {rise: .5}], [48.4, [1567.48, -4006.68], 'walk', 145, {lift: .5, rise: 1.05}], [49.2, [1567.75, -4006.38], 'walk', 200, {lift: 1.05}], [50, [1568.36, -4006.24], 'ride', 235, {on: 'amb', f: 1.28, r: .34, lift: 1.06}]]},
-    {id: 'rus', k: 'uc', name: 'Lt. Martin Russell', side: 'u', seed: .149, track: [[0, [1595.5, -4022.3], 'walk'], [18, [1574.2, -4007.2], 'stand', 238], [52.5, [1574.2, -4007.2], 'walk'], [92, [1527, -3974.2], 'stand', 235]]},
+    {id: 'rus', k: 'u', officer: 1, s: .96, name: 'Lt. Martin Russell', side: 'u', seed: .149, track: [[0, [1568.36, -4006.24], 'ride', 235, {on: 'amb', f: 1.28, r: -.32, lift: 1.06}]]},
     {id: 'pic', k: 'c', officer: 1, name: 'A Confederate officer', side: 'c', seed: .46, track: [[0, [1560, -3999], 'officer', 55], [18, [1560, -3999], 'offwalk'], [24, [1565.2, -4006.6], 'easy', 60], [26, [1565.2, -4006.6], 'give', 60], [43, [1565.2, -4006.6], 'easy', 60], [46, [1565.2, -4006.6], 'offwalk'], [50, [1562.4, -4003.8], 'point', 235], [60, [1562.4, -4003.8], 'officer', 120]]},
     {k: 'c', seed: .72, track: [[0, [1561.5, -4003.6], 'guard', 55], [13, [1561.5, -4003.6], 'guard', 55], [26, [1561.5, -4003.6], 'stand', 60], [46, [1561.5, -4003.6], 'march'], [49, [1559.4, -4006.4], 'stand', 140]]},
     {k: 'c', seed: .21, track: [[0, [1564.6, -3998.4], 'stand', 50], [46, [1564.6, -3998.4], 'march'], [48, [1566.4, -3996.5], 'stand', 320]]},
@@ -121,13 +121,13 @@ SCENES.pass = {
 SCENES.errand = {
   rise: [STEP],
   clear: [[-3140, 4062, 40]],
-  wagons: [{id: 'amb', track: [[0, [-3159, 4069.5], 'stand', 62], [40, [-3159, 4069.5], 'walk'], [90, [-3096, 4036], 'stand', 62]]}],
+  wagons: [{id: 'amb', track: [[0, [-3159, 4069.5], 'stand', 62], [43, [-3159, 4069.5], 'walk'], [93, [-3096, 4036], 'stand', 62]]}],
   people: [
     {id: 'bod', k: 'u', plain: 1, bare: 1, litter: 1, seed: .078, lift: .79, track: [[0, [-3176.9, 4062], 'dead', 113, {hide: 1}], [.1, [-3176.9, 4062], 'dead', 113], [13.5, [-3166.2, 4066.6], 'dead', 113], [19, [-3161.74, 4070.96], 'dead', 62], [20, [-3161.74, 4070.96], 'dead', 62, {rise: .63}], [21.6, [-3161.74, 4070.96], 'dead', 62, {lift: .63}], [25, [-3159.09, 4069.55], 'dead', 62, {on: 'amb', f: -.1, r: 0, lift: .63}]]},
     ...corners.map(([r, f, seed], i) => { const C = (p, d) => corner(p, d, r, f); return {k: i % 3 ? 'h' : 'v', folk: 1, seed, track: [[0, C([-3176.9, 4062], 113), 'bearwalk', 113, {hide: 1}], [.1, C([-3176.9, 4062], 113), 'bearwalk', 113], [13.5, C([-3166.2, 4066.6], 113), 'bearwalk', 113], [19, C([-3161.74, 4070.96], 62), 'bear', 62], [20, null, 'hold', 62],
       ...(f < 0 ? [[21.8, null, 'walk', 62], [23.6, C([-3161.03, 4070.58], 62), 'hold', 62], [25.4, null, 'easy', 62], [28 + r, null, 'walk'], [32 + r, [-3167.5 + r, 4070.5 + r * 2.4], 'easy', 70]] : [[25, null, 'easy', 62], [27 + r, null, 'walk'], [32 + r, [-3165.6 + r, 4074 + r * 1.5], 'easy', 60]])]}; }),
     {id: 'hel', k: 'w', folk: 1, name: 'Helen Pritchard', seed: .094, track: [[0, [-3171.9, 4066.8], 'easy', 60], [16, [-3171.9, 4066.8], 'walk'], [22, [-3167.2, 4071.4], 'easy', 60]]},
     {id: 'sam', k: 'v', folk: 1, name: 'Samuel Pritchard', seed: .66, track: [[0, [-3171.2, 4060.6], 'easy', 110]]},
-    {id: 'rus', k: 'uc', name: 'Lt. Martin Russell', side: 'u', seed: .149, track: [[0, [-3154, 4062], 'stand', 250, {bare: 1}], [42, [-3154, 4062], 'walk'], [93, [-3096, 4031], 'stand', 62]]}],
+    {id: 'rus', k: 'u', officer: 1, s: .96, name: 'Lt. Martin Russell', side: 'u', seed: .149, track: [[0, [-3154, 4062], 'easy', 250, {bare: 1}], [34, [-3154, 4062], 'walk'], [39.2, [-3158.50, 4067.71], 'walk', 152, {rise: .5}], [40, [-3158.34, 4068.02], 'walk', 152, {lift: .5, rise: 1.05}], [40.8, [-3158.17, 4068.33], 'walk', 100, {lift: 1.05}], [41.6, [-3158.02, 4068.62], 'ride', 62, {on: 'amb', f: 1.28, r: -.32, lift: 1.06}]]}],
   cams: {main: [[0, {at: [-3168, 4066], d: 17, yaw: 290, p: 9}], [24, {at: [-3163, 4068.5], d: 14, yaw: 300, p: 8, cut: 10}], [44, {on: 'amb', d: 26, yaw: 62, p: 10, cut: 8}]]}
 };
