@@ -196,7 +196,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=e86982d0e7').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=3e5492b91f').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash, rows}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -1185,7 +1185,7 @@ let mode = 'air', W = 1, Hh = 1, yawView = 0, pitch = 40 * RAD, dist = 6000, dir
 const aim = {x: 0, z: 0}, me = {x: 0, z: 0, up: 0}, free = () => ctx.free();
 function place() {
   if (mode === 'air') {
-    const y = H(aim.x, aim.z) * ve + (acted?.held ? rise_ : 0), c = Math.cos(pitch) * dist; cam.position.set(aim.x - Math.sin(yawView) * c, y + Math.sin(pitch) * dist, aim.z + Math.cos(yawView) * c);
+    const y = H(aim.x, aim.z) * ve + (acted?.on && !acted.live ? rise_ : 0), c = Math.cos(pitch) * dist; cam.position.set(aim.x - Math.sin(yawView) * c, y + Math.sin(pitch) * dist, aim.z + Math.cos(yawView) * c);
     // close in, the camera may come down to a man's height, but over the roofs in town
     cam.position.y = Math.max(cam.position.y, H(cam.position.x, cam.position.z) * ve + (dist >= 120 ? 25 : Math.max(acted && acted.held ? 1.5 : 1.6 + dist * .195, era && ctx.then() && era.clearOf(cam.position.x, cam.position.z)[0] !== cam.position.x ? 13 : 0))); cam.up.set(0, 1, 0); cam.lookAt(aim.x, y + (dist < 120 ? 1.1 * (1 - dist / 120) : 0), aim.z);
   } else { cam.position.set(me.x, H(me.x, me.z) * ve + 2.6 + me.up, me.z); cam.rotation.set(pitch, -yawView, 0, 'YXZ'); }
@@ -1385,7 +1385,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=e86982d0e7'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=3e5492b91f'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);

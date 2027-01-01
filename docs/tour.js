@@ -86,7 +86,7 @@ const gone = () => auto && t0 ? spent + (performance.now() - t0) / 1000 : paused
 function cue() {
   if (!on || !story || list || ended || landed !== me) return null; const s = stop(); if (!s.scene) return null; const C = cues(s), P = parts(s); let p = 0;
   if (reading) p = piece; else if (auto && piece >= P.length) p = P.length; else { let v = gone(); while (p < P.length && v > long(P[p])) v -= long(P[p++]); }
-  let i = 0; while (i < C.length - 1 && C[i + 1][0] <= p) i++; const wait_ = auto && !t0 && !reading, c = {id: s.scene.id, cam: s.scene.cam, key: me + '.' + eye + '.' + kick, fresh, lo: C[i][1], hi: wait_ ? C[i][1] + .01 : C[i + 1]?.[1] ?? s.scene.to, run: !paused}; return c;
+  let i = 0; while (i < C.length - 1 && C[i + 1][0] <= p) i++; const wait_ = auto && !t0 && !reading, c = {id: s.scene.id, cam: s.scene.cam, key: me + '.' + eye + '.' + kick, fresh, lo: C[i][1], hi: wait_ ? C[i][1] + .01 : C[i + 1]?.[1] ?? s.scene.to, run: !paused}; const a = ctx.land()?.on && ctx.land().acted; if (a) placed(a.on && a.id === c.id ? a.place : ''); return c;
 }
 const acted = () => { const a = ctx.land()?.on && ctx.land().acted, s = on && story && stop(); return a && a.on && s && s.scene && a.t < s.scene.to - .5; };
 function regard(i) { // somebody else's account of the same moment, or the same again
@@ -170,9 +170,13 @@ const far = () => { const w = map.getZoom() < 12.2; w ? towns.addTo(map) : towns
 const inB = p => ctx.B.contains(p);
 // Beside a scene that is one moment of a long road: a small map of the whole of it. way: 1 at the stop asks for it; the gold spot is where the scene is.
 const mini = document.createElement('canvas'); mini.id = 'sway'; mini.hidden = true; mini.setAttribute('role', 'img'); $('stage').append(mini);
+const spot = document.createElement('div'); spot.id = 'splace'; spot.hidden = true; $('stage').append(spot); let spot_ = ''; // where a scene outside the map is, and what in it is a guess
+function placed(w) { if (w === spot_) return; spot_ = w; spot.textContent = w; spot.hidden = !w; $('stage').classList.toggle('far', !!w); spot.style.left = (ctx.view().l || 0) + 16 + 'px'; }
+setInterval(() => { if (spot_ && !ctx.land()?.on) placed(''); }, 700);
 function way(s) {
-  mini.hidden = !(s && s.way && s.scene && s.route && ctx.land()?.on); if (mini.hidden) return; const W = 250, H = 190, R = Math.min(2, devicePixelRatio || 1), g = mini.getContext('2d'); mini.width = W * R; mini.height = H * R; mini.setAttribute('aria-label', 'A small map of the whole way. The gold spot is where this scene is.');
-  mini.style.left = (ctx.view().l || 0) + 16 + 'px'; const here = s.way.length ? s.way : s.at, my = a => Math.log(Math.tan(Math.PI / 4 + a * Math.PI / 360)) * 180 / Math.PI, pts = [...s.route, ...s.sure || [], here].filter(p => p[1] > -79.2 && p[0] < 39.75), xs = pts.map(p => p[1]), ys = pts.map(p => my(p[0])), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - 60) / Math.max(.05, x1 - x0), (H - 52) / Math.max(.05, y1 - y0)), X = o => W / 2 + (o - (x0 + x1) / 2) * k, Y = a => H / 2 + 6 - (my(a) - (y0 + y1) / 2) * k;
+  if (!s) placed('');
+  mini.hidden = !(s && s.way && s.scene && (s.route || s.span) && ctx.land()?.on); if (mini.hidden) return; const W = 250, H = 190, R = Math.min(2, devicePixelRatio || 1), g = mini.getContext('2d'); mini.width = W * R; mini.height = H * R; mini.setAttribute('aria-label', 'A small map of the whole way. The gold spot is where this scene is.');
+  mini.style.left = (ctx.view().l || 0) + 16 + 'px'; const here = s.way.length ? s.way : s.at, my = a => Math.log(Math.tan(Math.PI / 4 + a * Math.PI / 360)) * 180 / Math.PI, pts = [...s.route || [], ...s.span || [], ...s.sure || [], here].filter(p => p[1] > -79.2 && p[0] < 39.75), xs = pts.map(p => p[1]), ys = pts.map(p => my(p[0])), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - 60) / Math.max(.05, x1 - x0), (H - 52) / Math.max(.05, y1 - y0)), X = o => W / 2 + (o - (x0 + x1) / 2) * k, Y = a => H / 2 + 6 - (my(a) - (y0 + y1) / 2) * k;
   const paint = () => { g.setTransform(R, 0, 0, R, 0, 0); g.fillStyle = '#c5c7bd'; g.fillRect(0, 0, W, H); const a = beyond.c; if (a) g.drawImage(a, X(FAR[0][1]), Y(FAR[1][0]), X(FAR[1][1]) - X(FAR[0][1]), Y(FAR[0][0]) - Y(FAR[1][0])); g.lineCap = g.lineJoin = 'round';
     for (const [r, dash] of [[s.route, s.guess], [s.sure, false]]) if (r) for (const [c, w] of [['#f6f6ec', 6], ['#6b2d73', 3]]) { g.beginPath(); r.forEach((p, i) => i ? g.lineTo(X(p[1]), Y(p[0])) : g.moveTo(X(p[1]), Y(p[0]))); g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash && w < 6 ? [1, 6] : []); g.stroke(); } g.setLineDash([]);
     g.font = '600 12px "Public Sans", sans-serif'; g.textBaseline = 'middle'; const put = []; for (const [n, a, o] of [...TOWNS].sort((a, b) => (b[0] === 'Winchester') - (a[0] === 'Winchester'))) { const x = X(o), y = Y(a), w = g.measureText(n).width, l = x + 6 + w > W - 4 ? x - 6 - w : x + 6; if (x < 4 || x > W - 4 || y < 8 || y > H - 8 || l < 3 || put.some(q => l < q[0] + q[2] + 3 && l + w > q[0] - 3 && Math.abs(y - q[1]) < 14)) continue; put.push([l, y, w]); g.fillStyle = '#14191c'; g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); g.strokeStyle = '#f1f1e6'; g.lineWidth = 3; g.strokeText(n, l, y); g.fillText(n, l, y); }
@@ -204,14 +208,14 @@ async function go(i) {
   put3 = false; way(null); at = i; list = false; const s = stop(), v = s.view || {}; ctx.stop(); ctx.closeTip(); ctx.unpicture(); paint();
   if (s.battle) ctx.battle(...s.battle, s.scene ? {still: true} : was || held ? {hold: true, over: told(s) * 550} : null); else { ctx.date(ctx.num(s.day)); ctx.hot(s.show || ctx.PLACES.filter(p => map.distance(p.at, s.at) < 130).map(p => p.id)); }
   draw(s); if (was) play();
-  if (!v.map && !flat && !go.no3) {
+  if ((!v.map || s.scene) && !flat && !go.no3) {
     const up = await ctx.three(true); if (my !== me) return late(); if (!up) go.no3 = true;
   } else if (ctx.land()?.on) { await ctx.three(false); if (my !== me) return; }
   if (ctx.land()?.on) { put3 = true; if (s.scene) ctx.land().lit(s.hour); else ctx.land().visit(s.at, v, s.hour); } else onMap(s);
   way(s); landed = my; landedAt = seenAt = performance.now();
 }
 // A 3D view that finished loading after the person had moved on.
-function late() { if (on ? stop()?.view?.map : saved3 === false) ctx.three(false); }
+function late() { if (on ? stop()?.view?.map && !stop().scene : saved3 === false) ctx.three(false); }
 let saved3 = null;
 // From a battle to the people in it: one scene, told and acted, and then back.
 function visit(e) { const s = (window.STORIES || []).find(s => s.id === e.story); if (!s) return; begin(s, true, e.stop, true); if (e.eye >= 0) regard(e.eye); }
