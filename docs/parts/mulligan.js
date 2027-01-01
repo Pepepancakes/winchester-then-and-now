@@ -34,8 +34,8 @@
   const door = group(-3158, 4066, [[ambulance, 0, 0, 20], [civilian, -3.2, .5, 285], [woman('#6b6a78', '#d8d2c4', '#d8d2c4'), -7.6, -2.4, 105]]);
 
   return {groups: {field, door}, tick(dt, now, s) {
-    const late = s.bt ? s.bt.e.id === 'k2' && s.bt.i === 4 : s.date === '1864-07-24';
-    field.visible = s.then && late; door.visible = s.then && !s.bt && (s.date === '1864-07-26' || s.date === '1864-07-27');
+    const late = s.acted ? false : s.bt ? s.bt.e.id === 'k2' && s.bt.i === 4 : s.date === '1864-07-24';
+    field.visible = s.then && late; door.visible = s.then && !s.bt && !s.acted && (s.date === '1864-07-26' || s.date === '1864-07-27');
     for (const g of [field, door]) {
       if (!g.visible) continue; const [x, z] = g.at, d = Math.hypot(x - cam.position.x, z - cam.position.z, cam.position.y - Y(x, z));
       if (d > 2500) { g.visible = false; continue; }
