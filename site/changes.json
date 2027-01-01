@@ -4,6 +4,46 @@
   "entries": [
     {
       "date": "2027-01-01",
+      "about": "Colonel Mulligan’s looks",
+      "suggested": "Show him with longer hair, down to the middle of his neck, without a bald spot, and in the green shirt he wore at Second Kernstown to show his Irish heritage.",
+      "status": "changed",
+      "result": "Correct. Wartime photographs show a full head of dark hair down to his collar, a moustache and a chin beard. A soldier of the 13th West Virginia remembered him that day with his coat off and his green shirt showing. The acted scenes now show him that way. In the first scene, earlier in the day, he still wears his coat and cap.",
+      "sources": [
+        [
+          "Photograph of Col. Mulligan, Library of Congress",
+          "https://www.loc.gov/item/2018669111/"
+        ],
+        [
+          "HistoryNet, George Crook at the Battle of Kernstown",
+          "https://historynet.com/george-crook-at-the-battle-of-kernstown/"
+        ]
+      ],
+      "credit": "Steve Chesley"
+    },
+    {
+      "date": "2027-01-01",
+      "about": "Hayes’s advance at Second Kernstown",
+      "suggested": "General Crook also sent Rutherford B. Hayes’s brigade forward along the Valley Turnpike, on Mulligan’s left.",
+      "status": "changed",
+      "result": "Correct. The story of Colonel Mulligan now says so, at “Orders to go forward.”",
+      "sources": [
+        [
+          "HistoryNet, George Crook at the Battle of Kernstown",
+          "https://historynet.com/george-crook-at-the-battle-of-kernstown/"
+        ]
+      ],
+      "credit": "Steve Chesley"
+    },
+    {
+      "date": "2027-01-01",
+      "about": "Marian Mulligan’s name",
+      "suggested": "Say her name in the written and spoken story, instead of only “her.”",
+      "status": "changed",
+      "result": "Done. The story now names Marian Mulligan at each stop that tells of her, in the text and in the narration.",
+      "credit": "Steve Chesley"
+    },
+    {
+      "date": "2027-01-01",
       "about": "Marian Mulligan’s drive to Winchester",
       "suggested": "Lt. Martin Russell should be driving the wagon, with only him and Marian on it, and she started from Cumberland, not Martinsburg.",
       "status": "changed",
