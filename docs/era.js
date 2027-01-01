@@ -191,7 +191,8 @@ function nearest(x, z, list = segs) { let best = [1e9, 0]; for (const [a, b, c, 
 const roadGrid = new Map(), SQ = 60; for (const s of segs) { const n = Math.ceil(Math.hypot(s[2] - s[0], s[3] - s[1]) / 30) + 1; for (let i = 0; i <= n; i++) { const a = Math.floor((s[0] + (s[2] - s[0]) * i / n) / SQ), b = Math.floor((s[1] + (s[3] - s[1]) * i / n) / SQ); for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) { const key = (a + p) * 10007 + b + q, l = roadGrid.get(key); l ? l.includes(s) || l.push(s) : roadGrid.set(key, [s]); } } }
 const offRoad = (x, z) => { const l = roadGrid.get(Math.floor(x / SQ) * 10007 + Math.floor(z / SQ)); return l ? nearest(x, z, l)[0] : 1e9; };
 
-const solid = new Map(), block = (x, z, yaw, w, d) => { const b = {x, z, c: Math.cos(yaw), s: Math.sin(yaw), w: w / 2 + .9, d: d / 2 + .9}, r = Math.hypot(w, d) / 2 + 1; for (let i = Math.floor((x - r) / 20); i <= Math.floor((x + r) / 20); i++) for (let j = Math.floor((z - r) / 20); j <= Math.floor((z + r) / 20); j++) { const key = i * 10007 + j; solid.get(key)?.push(b) || solid.set(key, [b]); } };
+// h: the height of its walls where the caller knows it (land.js hides a name behind it); the rest is as before
+const solid = new Map(), block = (x, z, yaw, w, d, h = 0) => { const b = {x, z, c: Math.cos(yaw), s: Math.sin(yaw), w: w / 2 + .9, d: d / 2 + .9, h}, r = Math.hypot(w, d) / 2 + 1; for (let i = Math.floor((x - r) / 20); i <= Math.floor((x + r) / 20); i++) for (let j = Math.floor((z - r) / 20); j <= Math.floor((z + r) / 20); j++) { const key = i * 10007 + j; solid.get(key)?.push(b) || solid.set(key, [b]); } };
 // Moves a point out of any building it falls in.
 function clearOf(x, z) {
   for (let n = 0; n < 6; n++) { let hit = false; for (const b of solid.get(Math.floor(x / 20) * 10007 + Math.floor(z / 20)) || []) { const u = (x - b.x) * b.c + (z - b.z) * b.s, v = -(x - b.x) * b.s + (z - b.z) * b.c; if (Math.abs(u) >= b.w || Math.abs(v) >= b.d) continue; hit = true; let p = u, q = v; if (b.w - Math.abs(u) < b.d - Math.abs(v)) p = (u < 0 ? -1 : 1) * (b.w + .05); else q = (v < 0 ? -1 : 1) * (b.d + .05); x = b.x + p * b.c - q * b.s; z = b.z + p * b.s + q * b.c; } if (!hit) break; } return [x, z];
@@ -200,7 +201,7 @@ function clearOf(x, z) {
 const street = (x, z) => { const q = nearest(x, z); return q[0] < 70 ? [q[2], q[3]] : clearOf(x, z); };
 const low = (x, z, yaw, w, d) => { const c = Math.cos(yaw), s = Math.sin(yaw); let h = H(x, z); for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) h = Math.min(h, H(x + (c * a * w - s * b * d) / 2, z + (s * a * w + c * b * d) / 2) + .5); return h; };
 const shade = (c, i, k = .16) => { const v = 1 + (hash(i) - .5) * k; return lin(c).map(q => q * v); };
-const build = (set, x, z, yaw, w, h, d, c, i = x * 3 + z) => { put(set, 1500, x, z, yaw, w, h, d, shade(c, i), 0, low(x, z, yaw, w, d)); block(x, z, yaw, w, d); };
+const build = (set, x, z, yaw, w, h, d, c, i = x * 3 + z) => { put(set, 1500, x, z, yaw, w, h, d, shade(c, i), 0, low(x, z, yaw, w, d)); block(x, z, yaw, w, d, h); };
 const FRAME = ['#e2dccb', '#d9d4c6', '#c9b995', '#b9b3a4'];
 // The first D.traced of them are traced from the 1885 insurance map or stand today with a prewar date. The rest are made up. Kinds: 0 brick, 1 frame, 2 log, 3 light frame, 4 stone, 5 shed or stable, 6 brick shed.
 const BRICK = ['#94553f', '#8a4d3b', '#9d5e47', '#86503f', '#a0664c', '#7e4738', '#b9a58e'];
@@ -267,9 +268,11 @@ D.orchards.forEach(([p, q, r, s]) => { const u = Math.hypot(q[0] - p[0], q[1] - 
 
 for (const [x, z, a, f] of D.platforms) put('plank_' + f, 500, x, z, a * RAD, 1, 1, 1, [1, 1, 1], 0, H(x, z) + .02);
 // Fences: panels of zigzag rails, or a low stone wall. They leave a gap at every road and house.
-const fence = (l, kind, min) => { for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, d] = l[i], n = Math.max(1, Math.round(Math.hypot(c - a, d - b) / 3)), yaw = Math.atan2(d - b, c - a), L = Math.hypot(c - a, d - b) / n; for (let j = 0; j < n; j++) { const t = (j + .5) / n, x = a + (c - a) * t, z = b + (d - b) * t; if (offRoad(x, z) < min || clearOf(x, z)[0] !== x || wet(x, z, L / 2 + .2)) continue; const e = L / 2, p = Math.cos(yaw) * e, q = Math.sin(yaw) * e, h0 = H(x - p, z - q), h1 = H(x + p, z + q); if (kind !== 'iron' && yard(x, z, 1)) continue; put(kind === true ? 'wall' : kind || 'rail', 500, x, z, yaw, L, 1, 1, [1, 1, 1], h1 - h0, (h0 + h1) / 2); } } };
+// rails: every piece of fence and wall that is drawn, [x0, z0, x1, z1, 1 fence or 2 stone wall, plus 10 between town lots, 20 along a road, 30 round a farmyard, garden or graveyard], for the men (land.js) and the checks (build/ground.js)
+const rails = []; let railOf = 0;
+const fence = (l, kind, min) => { for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, d] = l[i], n = Math.max(1, Math.round(Math.hypot(c - a, d - b) / 3)), yaw = Math.atan2(d - b, c - a), L = Math.hypot(c - a, d - b) / n; for (let j = 0; j < n; j++) { const t = (j + .5) / n, x = a + (c - a) * t, z = b + (d - b) * t; if (offRoad(x, z) < min || clearOf(x, z)[0] !== x || wet(x, z, L / 2 + .2)) continue; const e = L / 2, p = Math.cos(yaw) * e, q = Math.sin(yaw) * e, h0 = H(x - p, z - q), h1 = H(x + p, z + q); if (kind !== 'iron' && yard(x, z, 1)) continue; put(kind === true ? 'wall' : kind || 'rail', 500, x, z, yaw, L, 1, 1, [1, 1, 1], h1 - h0, (h0 + h1) / 2); rails.push(x - p, z - q, x + p, z + q, (kind === true ? 2 : 1) + railOf * 10); } } };
 D.fences.forEach((f, i) => fence(f, i % 4 === 1, 7)); for (const f of D.stone) fence(f, true, 3); for (const f of D.iron) fence(f, 'iron', 4);
-for (const l of lots) fence(l, false, 12);
+railOf = 1; for (const l of lots) fence(l, false, 12); railOf = 2;
 const beside = (l, o) => l.map(([x, z], i) => { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], u = b[0] - a[0], v = b[1] - a[1], n = Math.hypot(u, v) || 1; return [x - v / n * o, z + u / n * o]; });
 for (const [kind, l] of D.roads) for (const s of [1, -1]) fence(beside(l, s * (kind === 'p' ? 9.5 : 6.5)), false, kind === 'p' ? 8 : 5.5);
 
@@ -312,7 +315,7 @@ const DUG = {collier: '1861-07', milroy: '1862-07', star: '1863-01', west: '1863
 let today = ''; // gun platforms come with their fort
 function date(d) { let changed = false; today = d; for (const w of works) { const v = d >= w.from; if (v !== w.m.visible) { w.m.visible = v; changed = true; } } return changed; }
 
-for (const p of PARTS) p.build?.({...kit, fence}, D);
+railOf = 3; for (const p of PARTS) p.build?.({...kit, fence}, D);
 const FAR = 1e9; for (const s of [...BIG, 'house', 'low', 'mid', 'high', 'chim', 'church', 'barn', 'steeple', 'court', 'cupola', 'porch', 'ruin', 'hall', 'row', 'manor', 'cabin', 'meeting']) bake(s, [[s, 'obj', 0, FAR]]);
 for (const s of SMALL) bake(s, [[s, 'obj', 0, 1300]]);
 const trees = sets.tree.cells.size; {
@@ -353,5 +356,5 @@ function paint(g, b, sx, sz, pikes, boost) {
   for (const p of PARTS) p.paint?.(g, path, line, boost);
   line(D.rail, '#8d8578', 5 * boost); line(D.rail, '#4b4139', 2 * boost);
 }
-return {group, sets, held, date, street, update, paint, clearOf, farms, marks, trees, mats, solid, offRoad, trunks, wet};
+return {group, sets, held, date, street, update, paint, clearOf, farms, marks, trees, mats, solid, offRoad, trunks, wet, rails};
 }

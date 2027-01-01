@@ -75,7 +75,7 @@ function farm([n, kind, x, z], i, k, D) {
   const c = Math.cos(yaw), s = Math.sin(yaw), at = (u, v) => [x + c * u - s * v, z + s * u + c * v], up = (w, d) => low(x, z, yaw, w, d);
   const alone = r => D.farms.every((f, j) => j === i || Math.hypot(f[2] - x, f[3] - z) > r), stand = (set, u, v, turn, sx, sy, sz, col, y) => { const [a, b] = at(u, v); put(set, 1500, a, b, yaw + turn, sx, sy, sz, col, 0, y); };
   // A bank barn with its low side downhill, or toward the south on level ground.
-  const barn = (a, b, w, d, col = ['#8a7c69', '#7d6a55', '#948672', '#857560', '#8a5442'][Math.floor(h(5) * 5)]) => { const gx = H(a + 9, b) - H(a - 9, b), gz = H(a, b + 9) - H(a, b - 9), t = Math.hypot(gx, gz) > .6 ? Math.atan2(gx, -gz) : yaw + (Math.cos(yaw) > 0 ? 0 : Math.PI); put('fmbank', 1500, a, b, t, w, 6.2, d, shade(col, i), 0, low(a, b, t, w, d)); block(a, b, t, w, d); return t; };
+  const barn = (a, b, w, d, col = ['#8a7c69', '#7d6a55', '#948672', '#857560', '#8a5442'][Math.floor(h(5) * 5)]) => { const gx = H(a + 9, b) - H(a - 9, b), gz = H(a, b + 9) - H(a, b - 9), t = Math.hypot(gx, gz) > .6 ? Math.atan2(gx, -gz) : yaw + (Math.cos(yaw) > 0 ? 0 : Math.PI); put('fmbank', 1500, a, b, t, w, 6.2, d, shade(col, i), 0, low(a, b, t, w, d)); block(a, b, t, w, d, 6.2); return t; };
   if (kind === 'b') {
     if (/Mill|Factory|Distillery/.test(n)) { const st = h(1) < .5, w = 11 + h(2) * 3; build('mid', x, z, yaw, w, 8.6, 9.6, st ? COLS.stone : FRAME[2 + i % 2], i); if (!/Distillery/.test(n)) stand('fmwheel', w / 2 + 1, 0, Math.PI / 2, 1, 1, 1, [1, 1, 1], up(w, 9.6) - .6); return true; }
     if (/Depot/.test(n)) return false; barn(x, z, 15 + h(2) * 7, 10.5 + h(3) * 2.5); return true;
@@ -83,10 +83,10 @@ function farm([n, kind, x, z], i, k, D) {
   const empty = n === 'Deserted', small = /Tollgate|Schoolhouse/.test(n), r = n === 'Stone house' ? .99 : small || empty ? h(1) * .6 : h(1), type = r < .34 ? 'log' : r < .66 ? 'frame' : r < .86 ? 'brick' : 'stone', five = !small && type !== 'log' && h(2) < .32;
   const w = small ? 7.2 : type === 'log' ? 7 + h(3) * 1.8 : five ? 13.6 + h(3) * .8 : 8.7 + h(3) * 1.6, d = type === 'log' ? 5.8 + h(4) * .6 : 5.8 + h(4) * 1.4, tall = small ? 3.1 : type === 'log' ? 3.6 + (h(6) < .3 ? 1.9 : .2) : 5.7 + h(6) * .4, y = up(w, d);
   const col = shade(type === 'log' ? LOG : type === 'frame' ? FRAME[Math.floor(h(7) * 4)] : type === 'brick' ? RED[Math.floor(h(7) * 6)] : COLS.stone, i); let deep = d / 2;
-  put(type === 'log' ? 'fmlog' : tall < 4 ? 'high' : 'mid', 1500, x, z, yaw, w, tall, d, col, 0, y); block(x, z, yaw, w, d);
+  put(type === 'log' ? 'fmlog' : tall < 4 ? 'high' : 'mid', 1500, x, z, yaw, w, tall, d, col, 0, y); block(x, z, yaw, w, d, tall);
   const stack = shade(type === 'stone' || type === 'log' && h(8) < .7 ? COLS.stone : COLS.brick, i + 2), top = tall * (type === 'log' ? 1.65 : tall < 4 ? 1.48 : 1.3) + .9, out = type === 'log' ? .4 : -.5;
   for (const e of type === 'log' || small || w < 9.2 && h(9) < .4 ? [h(10) < .5 ? -1 : 1] : [-1, 1]) stand('chim', e * (w / 2 + out), 0, 0, .8, top, 1.15, stack, y);
-  if (!small && !empty && h(11) < (type === 'log' ? .35 : .7)) { const L = 5 + h(12) * 3, W = 4.4 + h(13) * .6, e = h(14) < .5 ? -1 : 1, u = e * (w / 2 - W / 2 - .05), t = type === 'log' ? 3 : h(15) < .5 ? tall - .4 : 3.3, frame = type === 'log' || h(16) < .4; const [a, b] = at(u, -d / 2 - L / 2 + .2); put('mid', 1500, a, b, yaw + Math.PI / 2, L, t, W, frame ? shade(FRAME[i % 4], i + 3) : col, 0, y); block(a, b, yaw + Math.PI / 2, L, W); stand('chim', u, -d / 2 - L + .7, 0, 1, t * 1.3 + .8, .75, stack, y); deep = d / 2 + L; }
+  if (!small && !empty && h(11) < (type === 'log' ? .35 : .7)) { const L = 5 + h(12) * 3, W = 4.4 + h(13) * .6, e = h(14) < .5 ? -1 : 1, u = e * (w / 2 - W / 2 - .05), t = type === 'log' ? 3 : h(15) < .5 ? tall - .4 : 3.3, frame = type === 'log' || h(16) < .4; const [a, b] = at(u, -d / 2 - L / 2 + .2); put('mid', 1500, a, b, yaw + Math.PI / 2, L, t, W, frame ? shade(FRAME[i % 4], i + 3) : col, 0, y); block(a, b, yaw + Math.PI / 2, L, W, t); stand('chim', u, -d / 2 - L + .7, 0, 1, t * 1.3 + .8, .75, stack, y); deep = d / 2 + L; }
   if (!small && !empty && type !== 'log' && h(17) < .45) stand('fmporch', 0, d / 2 + 1.1, 0, five ? 5 : w * .8, 2.9, 2.2, [1, 1, 1], y);
   for (let t = 0; t < 4; t++) { const q = h(30 + t) * 6.28, r = 12 + h(40 + t) * 11, a = x + Math.cos(q) * r, b = z + Math.sin(q) * r; if (offRoad(a, b) > 6 && clearOf(a, b)[0] === a) tree(a, b, 9 + h(50 + t) * 6, i * 13 + t); }
   if (small || empty) return true;
@@ -114,10 +114,10 @@ const SITES = {
 };
 const marks = {farmstead({n, x, z, yaw, w, d, i}, k) {
   const S = SITES[n] || {}, {put, build, low, block, shade, lin, COLS, tree, clearOf, offRoad} = k, c = Math.cos(yaw), s = Math.sin(yaw), at = (u, v) => [x + c * u - s * v, z + s * u + c * v], y = low(x, z, yaw, w, d);
-  if (S.barn) { put('fmbank', 1500, x, z, yaw, w, 6.6, d, shade('#877863', i), 0, y); block(x, z, yaw, w, d); return 13; }
+  if (S.barn) { put('fmbank', 1500, x, z, yaw, w, 6.6, d, shade('#877863', i), 0, y); block(x, z, yaw, w, d, 6.6); return 13; }
   put(S.set, 1500, x, z, yaw, 1, 1, 1, [1, 1, 1], 0, y); block(x, z, yaw, w, d);
   if (S.set === 'millbank') block(...at(4.7, -14), yaw, 7, 21); if (S.set === 'rosehill') block(...at(-4, -7), yaw, 7, 8);
-  if (S.set === 'rutherford' || S.set === 'stephenson') { const [a, b] = at(30, -26); put('fmbank', 1500, a, b, yaw, 17, 6.2, 11, shade('#8a7c69', i), 0, low(a, b, yaw, 17, 11)); block(a, b, yaw, 17, 11); }
+  if (S.set === 'rutherford' || S.set === 'stephenson') { const [a, b] = at(30, -26); put('fmbank', 1500, a, b, yaw, 17, 6.2, 11, shade('#8a7c69', i), 0, low(a, b, yaw, 17, 11)); block(a, b, yaw, 17, 11, 6.2); }
   if (S.wheel) put('fmwheel', 1500, ...at(...S.wheel), yaw + Math.PI / 2, 1, 1, 1, [1, 1, 1], 0, y - .6);
   for (const [u, v] of S.smoke || []) { const [a, b] = at(u, v); put('fmsmoke', 1500, a, b, yaw, 1, 1, 1, shade(/Millbank|Babbs|Ruth/.test(n) ? COLS.brick : COLS.stone, i + 1), 0, low(a, b, yaw, 4, 4)); block(a, b, yaw, 3.6, 3.6); }
   (S.trees || []).forEach(([u, v], j) => { const [a, b] = at(u, v); if (offRoad(a, b) > 5 && clearOf(a, b)[0] === a) tree(a, b, 11 + j % 3 * 2, i * 17 + j); });

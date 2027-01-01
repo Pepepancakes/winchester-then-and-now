@@ -196,7 +196,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=1c7581b2b6').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=31451a8704').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash, rows}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -478,7 +478,12 @@ function lay(D, era) {
   const piece = (a, b, c, d, kind) => { const L = Math.hypot(c - a, d - b) || 1, i = P.length / 6; P.push((a + c) / 2, (b + d) / 2, (c - a) / L, (d - b) / L, L / 2, kind); for (let u = Math.floor((Math.min(a, c) - R) / C); u <= Math.floor((Math.max(a, c) + R) / C); u++) for (let v = Math.floor((Math.min(b, d) - R) / C); v <= Math.floor((Math.max(b, d) + R) / C); v++) { const key = u * K + v, l = cells.get(key); l ? l.push(i) : cells.set(key, [i]); } };
   // The same pieces era.js draws: a fence is left out where a road passes (the gap or gate) and where a house stands on it.
   const run = (l, kind, min) => { for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, d] = l[i], n = Math.max(1, Math.round(Math.hypot(c - a, d - b) / 3)); for (let j = 0; j < n; j++) { const x = a + (c - a) * (j + .5) / n, z = b + (d - b) * (j + .5) / n; if (min && (era.offRoad(x, z) < min || era.clearOf(x, z)[0] !== x)) continue; piece(a + (c - a) * j / n, b + (d - b) * j / n, a + (c - a) * (j + 1) / n, b + (d - b) * (j + 1) / n, kind); } } };
+  // Kinds: 1 a fence, 2 a stone wall, 3 a bank of earth, 4 everything that is not a fence or wall of the field maps: the paling or wall of a yard, a garden or a town lot, the fence along a road (climbed like a fence, but no line dresses on it or closes up for it).
+    // The fences and walls of the field maps, as before: a line dresses on them, and a man who would stand in one steps clear.
   D.fences.forEach((f, i) => run(f, i % 4 === 1 ? 2 : 1, 7)); for (const f of D.stone) run(f, 2, 3); for (const f of D.iron) run(f, 1, 4);
+  // Everything else that is drawn (era.rails, but for those): up to four pieces in a row are taken as one stretch of 12 m, kind 4.
+  if (era.rails) { const r = era.rails; let a = 0, b = 0, c = 0, d = 0, n = 0; const flush = () => { if (n) piece(a, b, c, d, 4); n = 0; };
+    for (let i = 0; i < r.length; i += 5) { if (r[i + 4] < 10) { flush(); continue; } if (n && n < 4 && Math.abs(r[i] - c) < .05 && Math.abs(r[i + 1] - d) < .05 && Math.abs((c - a) * (r[i + 3] - r[i + 1]) - (d - b) * (r[i + 2] - r[i])) < .1 && (c - a) * (r[i + 2] - r[i]) + (d - b) * (r[i + 3] - r[i + 1]) > 0) { c = r[i + 2]; d = r[i + 3]; n++; continue; } flush(); a = r[i]; b = r[i + 1]; c = r[i + 2]; d = r[i + 3]; n = 1; } flush(); }
   for (const t of [...D.trench, D.spur, ...D.opened.map(o => o.l)]) run(t, 3, 0); for (const f in D.forts) run([...D.forts[f], D.forts[f][0]], 3, 0);
   // Woods: one byte for every 12 m square, read with a soft edge.
   const [x0, z0, x1, z1] = D.box, G = 12, nx = Math.ceil((x1 - x0) / G) + 2, nz = Math.ceil((z1 - z0) / G) + 2, W = new Uint8Array(nx * nz), xs = [];
@@ -510,21 +515,48 @@ let gunsBy = [], gapBy = false, pondsBy = [];
 function about(x, z, len, n) { const R = len / 2 + 22, R2 = R * R; gunsBy = []; for (let g = 0; g < nearGuns.length; g += 3) if (nearGuns[g + 2] !== n && (nearGuns[g] - x) ** 2 + (nearGuns[g + 1] - z) ** 2 < R2) gunsBy.push(nearGuns[g], nearGuns[g + 1]); if (!terr) return; pondsBy = terr.ponds.filter(q => x > q.x0 - R && x < q.x1 + R && z > q.z0 - R && z < q.z1 + R); gapBy = terr.GP.some(q => (q[0] - x) ** 2 + (q[1] - z) ** 2 < (R + 15) ** 2); }
 function shun(x, z) { QX = x; QZ = z; for (let g = 0; g < gunsBy.length; g += 2) { const dx = QX - gunsBy[g], dz = QZ - gunsBy[g + 1], d2 = dx * dx + dz * dz; if (d2 < 3.6 && d2 > 1e-4) { const d = Math.sqrt(d2), k = (1.9 - d) / d; QX += dx * k; QZ += dz * k; } } }
 function stones(x, z) { for (let q = 0; q < 2; q++) { const tr = trunkOf(terr.trunk, Math.floor(x / 4) * 100003 + Math.floor(z / 4)); if (!tr) break; const x0 = x, z0 = z; for (let n = 0; n < tr.length; n += 2) { const dx = x - tr[n], dz = z - tr[n + 1], d2 = dx * dx + dz * dz; if (d2 < .49) { const d = Math.sqrt(d2) || 1; if (d2 < 1e-6) { x += .7; continue; } const k = (.7 - d) / d; x += dx * k; z += dz * k; } } if (x === x0 && z === z0) break; } QX = x; QZ = z; }
+// A house in the line. Where a building stands on the ground a line of battle takes up, the files part round it and close again beyond it, as real lines did: the men whose places fall in the house, and their neighbours for some
+// yards on either side, close up toward the flanks of the gap. shade() finds, once for a unit, the stretches of its line that buildings take up (measured along the line from its middle, in the strip the two ranks stand in);
+// meet() then shifts each man along the line. A house at the very end of a line sends everyone inward. Worked out from the unit's place alone, so the same moment always gives the same picture.
+const PART = new Float32Array(36), PT = {n: 0, x: 0, z: 0, ax: 0, az: 0, fx: 0, fz: 0, v0: 0, h: 0, near: false}, CLIP = [new Float32Array(16), new Float32Array(16)]; let shadeN = 0;
+function shade(x, z, ax, az, fx, fz, len, s) {
+  PT.n = 0; PT.near = false; if (!terr || len < 6) return; const h = len / 2, v0 = -(1.25 * s + 1.7), v1 = 1.2, S = terr.solid, stamp = ++shadeN; PT.x = x; PT.z = z; PT.ax = ax; PT.az = az; PT.fx = fx; PT.fz = fz; PT.v0 = v0; PT.h = h; let n = 0;
+  for (let t = -h; t < h + 20; t += 20) { const cx = Math.floor((x + ax * Math.min(t, h)) / 20), cz = Math.floor((z + az * Math.min(t, h)) / 20);
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) { const l = S.get((cx + a) * 10007 + cz + b); if (!l) continue; PT.near = true;
+      for (let m = 0; m < l.length; m++) { const q = l[m]; if (q._sh === stamp) continue; q._sh = stamp; if (Math.max(q.w, q.d) < 2.3) continue; /* a pump, a post: stepped round, not parted for */
+        // the building's outline in the line's own measure (u along it, v toward its front), cut down to the strip the ranks stand in
+        let A = CLIP[0], B = CLIP[1], k = 4; for (let c = 0; c < 4; c++) { const e = (c === 0 || c === 3 ? -1 : 1) * q.w, f = (c < 2 ? -1 : 1) * q.d, wx = q.x + e * q.c - f * q.s - x, wz = q.z + e * q.s + f * q.c - z; A[c * 2] = wx * ax + wz * az; A[c * 2 + 1] = wx * fx + wz * fz; }
+        for (const [lim, sg] of [[v0, 1], [v1, -1]]) { let o = 0; for (let c = 0; c < k; c++) { const u0 = A[c * 2], w0 = A[c * 2 + 1], u1 = A[(c + 1) % k * 2], w1 = A[(c + 1) % k * 2 + 1], i0 = (w0 - lim) * sg >= 0, i1 = (w1 - lim) * sg >= 0; if (i0) { B[o * 2] = u0; B[o * 2 + 1] = w0; o++; } if (i0 !== i1) { const g = (lim - w0) / (w1 - w0); B[o * 2] = u0 + (u1 - u0) * g; B[o * 2 + 1] = lim; o++; } } k = o; const sw = A; A = B; B = sw; if (!k) break; }
+        if (!k) continue; let lo = 1e9, hi = -1e9; for (let c = 0; c < k; c++) { lo = Math.min(lo, A[c * 2]); hi = Math.max(hi, A[c * 2]); } if (hi < -h || lo > h || n >= 12 || hi - lo < 2) continue; /* a corner that takes less than 2 m of the line: the men there step round it, the line does not part */ PART[n * 3] = lo - .25; PART[n * 3 + 1] = hi + .25; n++; } } }
+  if (!n) return;
+  // in order along the line; two that lie within 5 m of each other count as one
+  for (let a = 1; a < n; a++) for (let b = a; b > 0 && PART[b * 3] < PART[b * 3 - 3]; b--) { const lo = PART[b * 3], hi = PART[b * 3 + 1]; PART[b * 3] = PART[b * 3 - 3]; PART[b * 3 + 1] = PART[b * 3 - 2]; PART[b * 3 - 3] = lo; PART[b * 3 - 2] = hi; }
+  let m = 0; for (let a = 1; a < n; a++) { if (PART[a * 3] - PART[m * 3 + 1] < 5) PART[m * 3 + 1] = Math.max(PART[m * 3 + 1], PART[a * 3 + 1]); else { m++; PART[m * 3] = PART[a * 3]; PART[m * 3 + 1] = PART[a * 3 + 1]; } } n = m + 1;
+  // how far to either side the files close up: two and a half times the width of the gap (four times at the end of the line, where all go one way), so that the files stand no closer than four fifths of their distance, and never into the next gap's share
+  for (let a = 0; a < n; a++) { const lo = PART[a * 3], hi = PART[a * 3 + 1], end = lo < 1 - h ? hi + h : hi > h - 1 ? h - lo : 0; let D = end ? clamp(end * 4, 8, 90) : clamp((hi - lo) * 2.5, 8, 60); if (a) D = Math.min(D, (PART[a * 3] - PART[a * 3 - 2]) / 2); if (a < n - 1) D = Math.min(D, (PART[a * 3 + 3] - PART[a * 3 + 1]) / 2); PART[a * 3 + 2] = D; }
+  PT.n = n;
+}
+// Is there a wall within reach metres of a man at x, z in the direction dx, dz? (era.js solid: every building with a margin of .9 m)
+function walled(x, z, dx, dz, reach) { const S = terr.solid; for (let t = 2; t <= reach; t += 3) { const px = x + dx * t, pz = z + dz * t, l = solidOf(S, Math.floor(px / 20) * 10007 + Math.floor(pz / 20)); if (l) for (let m = 0; m < l.length; m++) { const b = l[m]; if (Math.abs((px - b.x) * b.c + (pz - b.z) * b.s) < b.w - .6 && Math.abs(-(px - b.x) * b.s + (pz - b.z) * b.c) < b.d - .6 && Math.max(b.w, b.d) > 2.3) return true; } } return false; }
 function meet(x, z, j, r, hx, hz, go, cw, cover, fx, fz, ax, az, s) {
-  QL = 0; QP = 0; QB = 0; const F = terr, wd = lite ? 0 : F.wood(x, z); if (wd > 0) { const i = j - r * 977, f = wd * s * (1.05 * Math.sin(i * .61) + .75 * Math.sin(i * 1.37 + 2)), g = wd * s * .3 * Math.sin(i * .83 + 1); x += ax * g - fx * f; z += az * g - fz * f; }
+  QL = 0; QP = 0; QB = 0;
+  if (PT.n) { const u = (x - PT.x) * PT.ax + (z - PT.z) * PT.az, v = (x - PT.x) * PT.fx + (z - PT.z) * PT.fz; if (v > PT.v0 - 1.2 && v < 2.6) for (let n = 0; n < PT.n; n++) { const a = PART[n * 3], b = PART[n * 3 + 1], D = PART[n * 3 + 2], H = PT.h; if (u <= a - D || u >= b + D) continue; const L = a < 1 - H, R = b > H - 1; if (L && R) break;
+      let nu; if (L) nu = b + .3 + (u + H) * D / (b + D + H); else if (R) nu = a - .3 - (H - u) * D / (H - a + D); else { const c = (a + b) / 2, hh = (b - a) / 2, t = u - c, sd = t > 0 || t === 0 && (j & 1) ? 1 : -1; nu = c + sd * (hh + .3 + Math.abs(t) * (D - .3) / (hh + D)); }
+      x += PT.ax * (nu - u); z += PT.az * (nu - u); break; } }
+  const F = terr, wd = lite ? 0 : F.wood(x, z); if (wd > 0) { const i = j - r * 977, f = wd * s * (1.05 * Math.sin(i * .61) + .75 * Math.sin(i * 1.37 + 2)), g = wd * s * .3 * Math.sin(i * .83 + 1); x += ax * g - fx * f; z += az * g - fz * f; }
   const L = lite ? null : cellOf(F.cells, Math.floor(x / 16) * 100003 + Math.floor(z / 16));
   // An opening in a fence on his way: those within a few yards of it close in and go through one behind another, the farthest last, and spread out again beyond.
   if (go > 0 && gapBy && s < 1.5) { const g = F.gapsAt.get(Math.floor(x / 16) * 100003 + Math.floor(z / 16)); if (g) for (const i of g) { const [mx, mz, tx, tz, hw] = F.GP[i], nh = hz * tx - hx * tz; if (Math.abs(nh) < .5) continue; const dx = x - mx, dz = z - mz, past = (dz * tx - dx * tz) / nh, a = dx * tx + dz * tz - past * (hx * tx + hz * tz), reach = hw + 4.5; if (Math.abs(a) > reach || past < -9 || past > 14) continue;
       const w = go * (1 - sm01(reach - .6, reach, Math.abs(a))) * sm01(-9, -1.5, past) * (1 - sm01(2, 14, past)), to = a * Math.max(.3, hw - .7) / reach, back = w * .75 * Math.max(0, Math.abs(a) - hw * .4); x += tx * (to - a) * w - hx * back; z += tz * (to - a) * w - hz * back; QB += back; break; } }
   if (L) { const P = F.P; let best = 1e9, bi = -1, bc = 0, cross = 1e9, ck = 0;
     for (let n = 0; n < L.length; n++) { const o = L[n] * 6, dx = x - P[o], dz = z - P[o + 1], tx = P[o + 2], tz = P[o + 3], hl = P[o + 4], a = dx * tx + dz * tz, c = dz * tx - dx * tz, e = Math.max(0, Math.abs(a) - hl), d2 = e * e + c * c;
-      if (d2 < best) { best = d2; bi = o; bc = c; }
+      if (d2 < best && P[o + 5] !== 4) { best = d2; bi = o; bc = c; }
       if (go > 0) { const nh = hz * tx - hx * tz; if (nh > .25 || nh < -.25) { const past = c / nh; if (past > -.3 && past < cross && Math.abs(a - past * (hx * tx + hz * tz)) <= hl + .05) { cross = past; ck = P[o + 5]; } } } }
     const Dl = (ck === 2 ? 2.6 : 1.8) + 2.6 * HT[j + 25], R = Dl * 2.6;
     if (cross < R) { const p2 = cross < 0 ? cross : cross < Dl ? cross * .3 : Dl * .3 + (cross - Dl) / (R - Dl) * (R - Dl * .3), b = (cross - p2) * go; x -= hx * b; z -= hz * b; QB += b; if (p2 < .9 && ck !== 3) { QL = Math.sin(Math.PI * (p2 + .3) / 1.2) * (ck === 2 ? .7 : .95) * s * go; QP = 15; } }
     else if (bi >= 0 && cw > 0) { const tx = P[bi + 2], tz = P[bi + 3], d = Math.sqrt(best), bank = P[bi + 5] === 3, keep = (bank ? 2.6 : .6) * s;
       if (cover && d < 15 && Math.abs(tx * ax + tz * az) > .5) { const side = fz * tx - fx * tz > 0 ? -1 : 1, cur = bc * side; if (cur > -4) { const wgt = cw * (d < 9 ? 1 : 1 - (d - 9) / 6), sh = (keep + (r * .95 + HT[j + 27] * .25) * s - cur) * wgt * side; x -= tz * sh; z += tx * sh; if (wgt > .6) QP = bank || r || HT[j + 29] > .3 ? 3 : 11; } }
-      else if (d < keep && !go) { const sh = (keep - Math.abs(bc)) * (bc < 0 ? -1 : 1) * cw; x -= tz * sh; z += tx * sh; } }
+      else if (d < keep && go < 1) { /* standing clear of a fence or a bank; over the first yards of a march the men leave those places by degrees, not at a jump */ const sh = (keep - Math.abs(bc)) * (bc < 0 ? -1 : 1) * cw * (1 - go); x -= tz * sh; z += tx * sh; } }
   }
   if (!lite) { stones(x, z); x = QX; z = QZ; }
   for (let n = 0; n < 3; n++) { const l = solidOf(F.solid, Math.floor(x / 20) * 10007 + Math.floor(z / 20)); if (!l) break; let hit = false;
@@ -535,6 +567,8 @@ function meet(x, z, j, r, hx, hz, go, cw, cover, fx, fz, ax, az, s) {
   for (let n = 0; n < pondsBy.length; n++) { const o = pondsBy[n]; if (x < o.x0 || x > o.x1 || z < o.z0 || z > o.z1) continue; const p = o.p; let inside = false, bd = 1e9, bx = x, bz = z; for (let i = 0, k = p.length - 1; i < p.length; k = i++) { const a = p[i][0], b = p[i][1], c = p[k][0], d = p[k][1]; if (b > z !== d > z && x < (c - a) * (z - b) / (d - b) + a) inside = !inside; const u = c - a, v = d - b, t = clamp(((x - a) * u + (z - b) * v) / (u * u + v * v || 1), 0, 1), e = Math.hypot(a + u * t - x, b + v * t - z); if (e < bd) { bd = e; bx = a + u * t; bz = b + v * t; } } if (inside) { x = bx + (bx - x) / (bd || 1); z = bz + (bz - z) / (bd || 1); } }
   QX = x; QZ = z;
 }
+// Is the place within the walls of a building? (the grid of lay(): footprints with .9 m about them; here .2 m inside that margin counts)
+function housed(x, z) { const l = terr && terr.solid.get(Math.floor(x / 20) * 10007 + Math.floor(z / 20)); if (l) for (let m = 0; m < l.length; m++) { const b = l[m], u = (x - b.x) * b.c + (z - b.z) * b.s; if (Math.abs(u) > b.w - .7) continue; if (Math.abs(-(x - b.x) * b.s + (z - b.z) * b.c) <= b.d - .7) return true; } return false; }
 // A place moved out of any house or pond it lies in: nobody falls, sits or walks inside a wall or in the water. Answers in QX, QZ.
 function clear(x, z) {
   const F = terr; if (F) { for (let n = 0; n < 7; n++) { const l = F.solid.get(Math.floor(x / 20) * 10007 + Math.floor(z / 20)); if (!l) break; let hit = false; // houses in a row: out of one may be into the next, so try again, the long way out on a later try
@@ -649,7 +683,7 @@ function fallenLife(bt, pl, i) {
       if (sp) { const u = HT[j + 17] * 9.99, c = u | 0, e = u - c, A = sp[c], B = sp[c + 1], d = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, off = (HT[j + 21] - .5) * 7; px += (A[0] + (B[0] - A[0]) * e - (B[1] - A[1]) / d * off - px) * st.form; pz += (A[1] + (B[1] - A[1]) * e + (B[0] - A[0]) / d * off - pz) * st.form; } }
     else if (sp) { const tl = f / Math.max(1, per - 1), tc = ((f >> 1) + .5) / Math.ceil(per / 2), u = (tl + (tc - tl) * st.form) * 10, c = Math.min(9, u | 0), e = u - c, A = sp[c], B = sp[c + 1], dx = B[0] - A[0], dz = B[1] - A[1], d = Math.hypot(dx, dz) || 1, tx = dx / d, tz = dz / d, sn = -tz * -g.az + tx * g.ax < 0 ? -1 : 1, off = -sg * bs * sn * back * (1 - st.form) + (((f & 1) * 2 + r - 1.5) * (cav ? 1.5 : .8) + (HT[j + 5] - .5) * .3) * st.form, al = (h1 - .5) * gap * .3 - lag * .6 * (st.head ? 1 : -1); px = A[0] + dx * e + tx * al - tz * off; pz = A[1] + dz * e + tz * al + tx * off; }
     else { px -= (going || st.bd ? st.hx : 0) * lag; pz -= (going || st.bd ? st.hz : 0) * lag; if (going && st.chg && !cav) { const lead = sm01(0, .6, Math.min(st.tm, st.tr)) * mv * (5 * HT[j + 15] * HT[j + 33] + 1.6 * Math.sin(f * .37 + seed) - r * .8); px += fx * lead; pz += fz * lead; } }
-    if (terr && st.form < .3) { const was = gapBy, w2 = pondsBy; gapBy = true; pondsBy = terr.ponds; meet(px, pz, j, r, going ? st.hx : 0, going ? st.hz : 0, mv, cw, !cav && !(going && st.chg), fx * bs, fz * bs, g.ax, g.az, 1); gapBy = was; pondsBy = w2; px = QX; pz = QZ; } return [px, pz, -fx, -fz]; };
+    if (terr && st.form < .3) { const was = gapBy, w2 = pondsBy; gapBy = true; pondsBy = terr.ponds; shade(g.x, g.z, g.ax, g.az, fx * bs, fz * bs, g.len, 1); meet(px, pz, j, r, going ? st.hx : 0, going ? st.hz : 0, mv, cw, !cav && !(going && st.chg), fx * bs, fz * bs, g.ax, g.az, 1); gapBy = was; pondsBy = w2; PT.n = 0; px = QX; pz = QZ; } return [px, pz, -fx, -fz]; };
   for (const E0 of base._list) { const {id, side, cav, F: F0} = E0, n = ids.indexOf(id), many = F0.length / REC, F = new Float32Array(F0.length), gone = new Set(); out[id] = F; list.push({id, side, cav, F}); if (!S.m[0].st[id]) { F.set(F0); continue; }
     const hot = S.m.map(q => on(q, id)), hotEnd = on(S.end, id), rec = Array.from({length: many}, (_, q) => ({q, T: F0[q * REC] < dur ? F0[q * REC] / dur * life : life + F0[q * REC] - dur, flag: F0[q * REC + 15]})).sort((a, b) => a.T - b.T); let left = rec.slice();
     // one shot and the men it takes. who: [unit, kind of fire]; want: the moment looked for, within lo and hi
@@ -847,12 +881,12 @@ function troops(dt, now) {
       const foeLine = u.pose === 2 && (u.how > .9 || LX && st?.ts != null) && !calm && o.r.fire, skFire = !calm && o.r.sk && rt < .5, word = LX && !going && st?.hold && st.ts < 1e8 ? st.ts - Life.WORD : null, rf = o.cav ? .4 : 1, mx = -Math.sin(u.yaw), mz = -Math.cos(u.yaw);
       // Close by, each man is himself: he meets the ground (meet), keeps his own pace and falls a little behind and catches up, and the unit’s fallen leave gaps in the ranks.
       const fine = !!terr && s < 5.1, hx = going ? st.hx : 0, hz = going ? st.hz : 0, cover = !o.cav && !going || cw > 0 && !o.cav, quota = Math.min(1, (s < 1.5 ? 260 : 100) / per), F = down?.[id]; nh = 0; for (let h = 0; h < hits && nh < 12; h++) if (HITS[h * 5 + 3] === o.n) MINE[nh++] = h;
-      about(x, z, len, o.n); let gaps = false; const shut = rt < .2 && form < .3; /* a broken crowd and a column do not close up */ if (F && F.length && wideBy === 1 && !o.guns && (shut || LX)) { GONE.fill(0, 0, per * 2); GC.fill(0, 0, per * 2); for (let q = 0; q < F.length; q += REC) if (F[q] <= tnow && F[q + 4] < 2) { const g = Math.round(F[q + 3] * (per - 1)) + F[q + 4] * per; GONE[g] = 1; GC[g] = tnow - F[q]; gaps = true; }
+      about(x, z, len, o.n); if (fine && form < .3 && !o.guns) shade(x, z, ax, az, fx * bs, fz * bs, len, s); else { PT.n = 0; PT.near = false; } const shut_ = !o.guns && o.r.open ? o.r : null, wallBy = PT.near; let gaps = false; const shut = rt < .2 && form < .3; /* a broken crowd and a column do not close up */ if (F && F.length && wideBy === 1 && !o.guns && (shut || LX)) { GONE.fill(0, 0, per * 2); GC.fill(0, 0, per * 2); for (let q = 0; q < F.length; q += REC) if (F[q] <= tnow && F[q + 4] < 2) { const g = Math.round(F[q + 3] * (per - 1)) + F[q + 4] * per; GONE[g] = 1; GC[g] = tnow - F[q]; gaps = true; }
         // the files close up toward the colours: some seconds after a man falls his place is taken and the line is that much shorter at its ends
 if (gaps) { CL.fill(0, 0, per * 2); CV.fill(0, 0, per * 2); if (shut) { const mid = (per - 1) >> 1; for (let r = 0; r < 2; r++) for (let g = 0; g < per; g++) { if (!GONE[g + r * per]) continue; const age = GC[g + r * per]; for (let i = g < mid ? g - 1 : g + 1; i >= 0 && i < per && g !== mid; i += g < mid ? -1 : 1) { const m = shutBy(age, Math.abs(i - g)); if (!m) break; CL[i + r * per] += g < mid ? -m : m; if (m < 1) CV[i + r * per] = g < mid ? -1 : 1; } } } } }
       // What each company's volley leaves behind: a bank that rolls out before the line, thins and goes off down the breeze, and outlasts the firing.
       if (!o.guns && !calm) acts.bank(bt, Object.assign(o, {dist}), u, tnow, T0, s, o.cav, u.seed);
-      if (foeLine && s > 1.5 && !o.guns) { const nb = clamp(Math.round(len / (5 * s)), 3, 18); for (let b = 0; b < nb; b++) { const h = HT[b * 3 + u.seed], P = 7 + 6 * HT[b * 3 + u.seed + 1], v = T0 / P + h, t = (v - Math.floor(v)) * P, w = ((b + hash(Math.floor(v) * 3.7 + b + u.seed)) / nb - .5) * len; if (t < .22 && (LX || tnow - t > Life.halted(legs, dur, tnow) + Life.opens(u.seed, b)) && hash(Math.floor(v) * 1.9 + b * 5.3 + u.seed) >= Life.thin(tnow - dur, bt.b.ph[bt.i].lull, !!LX)) { const f = s * 2.5, bx = x + ax * w + mx * f, bz = z + az * w + mz * f; dot(bx, Y(bx, bz) + s * 1.5, bz, s * 2.2, 2, 0); } } }
+      if (foeLine && s > 1.5 && !o.guns) { const nb = clamp(Math.round(len / (5 * s)), 3, 18); for (let b = 0; b < nb; b++) { const h = HT[b * 3 + u.seed], P = 7 + 6 * HT[b * 3 + u.seed + 1], v = T0 / P + h, t = (v - Math.floor(v)) * P, w = ((b + hash(Math.floor(v) * 3.7 + b + u.seed)) / nb - .5) * len; if (t < .22 && (!shut_ || Fire.opens(shut_, w / len + .5)) && (LX || tnow - t > Life.halted(legs, dur, tnow) + Life.opens(u.seed, b)) && hash(Math.floor(v) * 1.9 + b * 5.3 + u.seed) >= Life.thin(tnow - dur, bt.b.ph[bt.i].lull, !!LX)) { const f = s * 2.5, bx = x + ax * w + mx * f, bz = z + az * w + mz * f; dot(bx, Y(bx, bz) + s * 1.5, bz, s * 2.2, 2, 0); } } }
       // A line that has just fired on the word may cease at once, its target gone: the smoke of that volley still hangs and drifts. (Asked once for each halt: did it fire?)
       let after = false; if (word > 0 && word < 15 && !foeLine && !calm) { const pl = bt.plan, key = id + st.leg.u0; pl._word ||= {}; after = pl._word[key] ??= !!Life.moment(bt.b, bt.i, tnow - word).sol[id]?.fire; }
       // A line that fired and then went on leaves the smoke of its muskets standing where it was.
@@ -896,6 +930,10 @@ if (gaps) { CL.fill(0, 0, per * 2); CV.fill(0, 0, per * 2); if (shut) { const mi
         const out1 = CLS && CLS.length && !r && s === 1 ? acts.duel(CLS, id, i, per, w - (h1 - .5) * gap * .3, px, pz, tnow, tall) : null; if (out1) { px = out1.x; pz = out1.z; lift = 0; plain(); }
         const dumb = !out1 && CLS && CLS.length && (pose === 2 || pose === 3) && acts.facing(CLS, id, w, tnow); if (dumb) { pose = o.cav ? 0 : r ? 7 : 33; how = 1; ph = T0 * .2 + h1; ph -= Math.floor(ph); if (pose === 7) { pose = 0; ph = 0; } }
         if (ease_ && pose === 0 && !own && !out1 && !(stir && stir.down) && HT[j + 47] < .34) { const e = ease_ - 5 - 14 * HT[j + 51]; if (e > 1) { pose = 30; ph = T0 * .13 + h1; plain(); } else if (e > 0) { pose = 3; ph = .8; how = sm01(0, 1, e); } }
+        // The last net: whatever has moved him there (a charge, a broken crowd, a skirmisher's bound), nobody is drawn inside a house.
+        if (fine && (form < .3 || s >= 2.5) && housed(px, pz)) { clear(px, pz); px = QX; pz = QZ; }
+        // A man fires only if he can see: not from a stretch of the line that buildings hide the enemy from (fire.js), and not with a wall a few yards before his muzzle. He stands with his musket at the shoulder instead.
+        if ((shut_ || wallBy) && (pose === 2 || pose === 11 || pose === 3 && !idle) && (shut_ && !Fire.opens(shut_, ((px - x) * ax + (pz - z) * az) / len + .5) || wallBy && walled(px, pz, mx, mz, 14))) { pose = 0; how = 1; ph = 0; idle = false; }
         let py = Y(px, pz) + lift, lie = 0, up = pose === 3 ? 1.06 : o.cav ? 2.1 : 1.46;
         if (pose === 2 || pose === 3 || pose === 11) { // Each company of about forty has its own way: a volley together, a fire by file that runs down the company, or every man loading and firing at his own pace.
           const c = i / 40 | 0, cm = HT[c * 7 + 13 + u.seed % 50], v = word != null ? word / RL + h1 * .02 : T0 / RL * rf + HT[c * 7 + 11] + (cm < .3 ? h1 * .03 : cm < .6 ? (i % 40) * .011 + h1 * .02 : (i % 40) * .0022 + h1 * .42); ph = idle ? .8 : v < 0 ? Math.max(.74, 1 + v) : v - Math.floor(v); let mute = false; if (foeLine && word == null && !idle) { const q = c * 3 + clamp(Math.floor(v) - Math.floor(T0 / RL * rf + HT[c * 7 + 11]), 0, 1); mute = !!OFF[q]; if (mute) ph = Math.max(.8, ph); if (OFF[q + 1]) ph = Math.min(.8, ph); } if (pose === 2 && !o.cav && !r && g < .14) { pose = 3; up = 1.06; }
@@ -1040,15 +1078,53 @@ function screen(x, y, z) { pv.set(x, y, z).project(cam); return pv.z < 1 && pv.z
 function hidden(x, y, z) { // does a hill stand between the camera and this point?
   const c = cam.position, n = 40; for (let i = 1; i < n; i++) { const t = (i / n) ** 1.5, a = mix(c.x, x, t), b = mix(c.z, z, t); if (Y(a, b) > mix(c.y, y, t) + 1.5) return true; } return false;
 }
+// Does a building or a deep belt of woods stand between the camera and this point? The buildings are the ones the old landscape draws (era.js solid, in squares of 20 m, each with the
+// height of its walls where that is known); the squares under the line of sight are walked one after another, and a building counts when the line passes through its ground plan below its eaves.
+// own: metres round the point within which a building is taken to be the place itself and hides nothing (a name is not hidden by the house it names, or by the wing or the kitchen against it).
+// g: + to be hard to satisfy (a name that is hidden now stays hidden until the line clears the building by that much), - to be easy (a name that shows stays until the building covers it by that much),
+// so that a name at the edge of a roof does not come and go. Woods: the line has to run below the tree tops for about 70 m (60 to stay hidden, 84 to become hidden), the last 40 m before the point left out.
+let cutN = 0;
+const wallTop = b => b.h ? b.h * 1.12 : clamp((Math.min(b.w, b.d) - .9) * 1.1, 2.4, 5.5);
+function screened(x, y, z, g, own = 8) {
+  const S = era && era.group.visible && era.solid; if (!S) return false;
+  const c = cam.position, dx = x - c.x, dz = z - c.z, D = Math.hypot(dx, dz); if (D < 2) return false;
+  const ux = dx / D, uz = dz / D, sl = (y - c.y) / D, vs = 1 + (ve - 1) * .5, stamp = ++cutN;
+  const walk = (t0, t1) => {
+    let px = c.x + ux * t0, pz = c.z + uz * t0, i = Math.floor(px / 20), j = Math.floor(pz / 20), t = t0;
+    const si = ux > 0 ? 1 : -1, sj = uz > 0 ? 1 : -1, ex = Math.abs(ux) > 1e-9 ? 20 / Math.abs(ux) : 1e18, ez = Math.abs(uz) > 1e-9 ? 20 / Math.abs(uz) : 1e18;
+    let tx = Math.abs(ux) > 1e-9 ? t0 + ((ux > 0 ? (i + 1) * 20 - px : px - i * 20) / Math.abs(ux)) : 1e18, tz = Math.abs(uz) > 1e-9 ? t0 + ((uz > 0 ? (j + 1) * 20 - pz : pz - j * 20) / Math.abs(uz)) : 1e18;
+    for (let n = 0; n < 400 && t <= t1; n++) {
+      const l = S.get(i * 10007 + j);
+      if (l) for (let m = 0; m < l.length; m++) { const b = l[m]; if (b._n === stamp) continue; b._n = stamp;
+        const hw = b.w - .9 + g, hd = b.d - .9 + g; if (hw < (g > 0 ? 1.5 + g : 1.5) && hd < (g > 0 ? 1.5 + g : 1.5) || hw <= 0 || hd <= 0) continue;
+        const ox = (c.x - b.x) * b.c + (c.z - b.z) * b.s, oz = -(c.x - b.x) * b.s + (c.z - b.z) * b.c, du = ux * b.c + uz * b.s, dv = -ux * b.s + uz * b.c;
+        let a0 = 0, a1 = D;
+        if (Math.abs(du) < 1e-9) { if (Math.abs(ox) > hw) continue; } else { const p = (-hw - ox) / du, q = (hw - ox) / du; a0 = Math.max(a0, Math.min(p, q)); a1 = Math.min(a1, Math.max(p, q)); }
+        if (Math.abs(dv) < 1e-9) { if (Math.abs(oz) > hd) continue; } else { const p = (-hd - oz) / dv, q = (hd - oz) / dv; a0 = Math.max(a0, Math.min(p, q)); a1 = Math.min(a1, Math.max(p, q)); }
+        if (a0 >= a1 || a0 <= 0) continue;
+        if (Math.abs(ox + du * D) < b.w + own && Math.abs(oz + dv * D) < b.d + own) continue;
+        if (c.y + sl * (sl > 0 ? a0 : a1) < Y(b.x, b.z) + wallTop(b) * vs + g) return true; }
+      if (tx < tz) { t = tx; tx += ex; i += si; } else { t = tz; tz += ez; j += sj; }
+    }
+    return false;
+  };
+  if (walk(0, Math.min(D, 4000)) || D > 4600 && walk(D - 600, D)) return true;
+  if (terr) { const need = g > 0 ? 5 : 7, end = D - 40; let n = 0;
+    const woods = (t0, t1) => { for (let t = t0; t < t1; t += 12) { const px = c.x + ux * t, pz = c.z + uz * t; if (terr.wood(px, pz) > .5 && c.y + sl * t < Y(px, pz) + 9 * vs && ++n >= need) return true; } return false; };
+    if (woods(12, Math.min(end, 3000)) || end > 3600 && woods(end - 600, end)) return true; }
+  return false;
+}
 let labelT = 0;
 function labels(force, now) {
   if (!force && now - labelT < 60) return; labelT = now;
   const bt = ctx.bt(), mv = bt ? bt.b.ph[bt.i].m : {}, used = [], gnd = mode === 'ground', list = [], near_ = !!(acted && (acted.held || acted.live)) && dist < 45; // near_: close to the people of a scene, whose faces the names of far places would cover
   const add = (el, x, y, z, pri, show, o = {}) => list.push({el, x, y, z, pri, show, ...o});
-  for (const id in units) { const u = units[id]; add(u.el, u.x, u.top, u.z, id in mv ? 0 : 1, !(acted && acted.held) || Math.hypot(u.x - cam.position.x, u.z - cam.position.z) < (near_ ? 200 : 900), {must: id in mv, check: gnd}); }
+  for (const id in units) { const u = units[id]; add(u.el, u.x, u.top, u.z, id in mv ? 0 : 1, !(acted && acted.held) || Math.hypot(u.x - cam.position.x, u.z - cam.position.z) < (near_ ? 200 : 900), {must: id in mv, check: gnd, u}); }
   for (const s of spots) { const v = ctx.visible(s.p), d = Math.hypot(s.x - cam.position.x, s.z - cam.position.z, cam.position.y - Y(s.x, s.z)), hot = ctx.hot(s.p); add(s.el, s.x, Y(s.x, s.z) + (gnd ? 8 : 5), s.z, hot ? 2 : 4, v && (hot && !near_ || d < (near_ ? 150 : s.p.z < 13 ? 14000 : s.p.z < 15 ? 7000 : 3200)), {check: gnd, dot: 1}); }
   for (const s of shots) add(s.el, s.x, Y(s.x, s.z) + 5, s.z, 3, ctx.pics(), {check: gnd, dot: 1});
-  if (acted && acted.on) acted.labels(add);
+  const sc0 = list.length; if (acted && acted.on) acted.labels(add); const sc1 = list.length;
+  // the names of a scene's people (scene.js) are left as they were: no building hides them
+  for (let i = sc0; i < sc1; i++) list[i].scene = 1;
   if (lives) for (const e of lives.l) add(e.el, e.x, Y(e.x, e.z) + (gnd ? 6 : 5 + dist * .02), e.z, -.5, true, {must: true, check: gnd, dot: 1});
   const pin = ctx.pin(); you.el.textContent = pin ? pin.n : ''; if (pin) { you.x = X(pin.at[1]); you.z = Z(pin.at[0]); add(you.el, you.x, Y(you.x, you.z) + 6, you.z, -1, !(gnd && Math.hypot(you.x - cam.position.x, you.z - cam.position.z) < 80), {must: true, check: gnd}); } else you.el.hidden = true;
   add(town.el, town.x, Y(town.x, town.z) + (gnd ? 30 : 60), town.z, 2.5, !gnd || Math.hypot(town.x - cam.position.x, town.z - cam.position.z) > 900, {});
@@ -1060,7 +1136,16 @@ function labels(force, now) {
   for (const l of list) {
     let q = l.show && screen(l.x, l.y, l.z); if (q && (q.x < -60 || q.x > W + 60 || q.y < 0 || q.y > Hh)) q = null;
     // A name whose place is behind a hill is not shown at all (it would seem to name the hillside in front); a unit's name stays, faded.
-    const hid = q && !l.sky && l.el !== town.el && hidden(l.x, l.y - 3, l.z), unit = l.el.classList.contains('unit3') || l.el === you.el;
+    let hid = q && !l.sky && l.el !== town.el && hidden(l.x, l.y - 3, l.z); const unit = l.el.classList.contains('unit3') || l.el === you.el;
+    // Nor is a name shown through a house, a barn or a deep wood (screened): the place it names is out of sight. The far mountains are named only when they show over the roofs,
+    // and, to someone standing on the ground, over the hills. The yellow scene buttons and the names of a scene's people are never hidden this way.
+    if (q && !l.scene && !l.el.classList.contains('act3')) {
+      if (l.sky && gnd && !hid) hid = hidden(l.x, l.y - 3, l.z);
+      const cut = !hid && screened(l.x, Math.max(l.y - 3, Y(l.x, l.z) + 1.2), l.z, l.el._cut ? .8 : -.8); l.el._cut = cut; if (cut) hid = true;
+      // A unit's name stays, faded, while any of its line can be seen; when a building or a hill hides the middle and both ends of it, the name goes.
+      if (hid && l.u && l.u.len > 0) { const u = l.u, h = u.len / 2, out = (a, b) => hidden(a, u.y + 1.6, b) || screened(a, Y(a, b) + 1.6, b, l.el._gone ? .8 : -.8, 0);
+        l.el._gone = out(u.x - u.ax * h, u.z - u.az * h) && out(u.x + u.ax * h, u.z + u.az * h); if (l.el._gone) { l.el.hidden = true; continue; } } else if (l.u) l.el._gone = false;
+    }
     if (!q || (hid && !unit)) { l.el.hidden = true; continue; }
     const w = l.el._w ||= l.el.textContent.length * 7.8 + (l.dot ? 26 : 8), h = 20; let y = q.y - (l.dot ? 0 : 12), clash = false;
     for (let k = 0; k < 4; k++) { clash = used.some(r => Math.abs(r.x - q.x) < (r.w + w) / 2 && Math.abs(r.y - y) < h); if (!clash || !l.must) break; y -= h; }
@@ -1300,7 +1385,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=1c7581b2b6'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=31451a8704'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
@@ -1354,10 +1439,10 @@ let veil = null; function dissolve() {
 // In slow motion single men can be watched, so the view comes nearer than for a whole line.
 function action(id) { if (!on || ctx.touring?.()) return; requestAnimationFrame(() => requestAnimationFrame(() => { const u = units[id]; if (!on || !u || u.x == null) return; if (mode === 'air') { watch(id); const near = ctx.bt()?.life === 1 ? .42 : ctx.bt()?.life === 5 ? .6 : 1; if (fz === 1 || fz === slowZ) fz = slowZ = near; return; } const d = Math.hypot(u.x - me.x, u.z - me.z); if (d < 2500) { const f = yawView, t = short(bearing(me.x, me.z, u.x, u.z) - f); tween(900, k => { yawView = f + t * k; }); } })); }
 return {ready, open, close, dissolve, action, visit, lit: hour => { stopHour = typeof hour === 'number' ? hour : null; stopDay = ctx.date().slice(0, 10); aimLight(); dirty = true; }, pose, frame, stand, step, old, focus, follow: v => v === false ? unfollow() : typeof v === 'string' ? watch(v, true) : watch(hottest()), next: nextUnit, get following() { return follow ? follow.id : null; }, get on() { return on; }, get mode() { return mode; }, get frames() { return frames; }, loud: () => performance.now() - lastShot < 4000,
-  newLook, graphics: v => v ? setGfx(v) : gfxNow(), landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide || !!(fly_ && acted?.held && performance.now() - fly_.t0 < fly_.ms * .8), get acted() { return acted; }, get lives() { return lives; }, /* somebody is watching a scene that is not over: the battle waits for it */ get watched() { return !calm && !!lives?.on && lives.on.t < lives.on.to; }, drift: r => { drift_ = calm ? 0 : r || 0; },
+  newLook, graphics: v => v ? setGfx(v) : gfxNow(), landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide || !!(!calm && fly_ && acted?.held && performance.now() - fly_.t0 < fly_.ms * .8), get acted() { return acted; }, get lives() { return lives; }, /* somebody is watching a scene that is not over: the battle waits for it */ get watched() { return !calm && !!lives?.on && lives.on.t < lives.on.to; }, drift: r => { drift_ = calm ? 0 : r || 0; },
   at: (lat, lng) => { const x = X(lng), z = Z(lat); return screen(x, Y(x, z), z); }, behind: id => { const u = units[id];
     // With a battery, stand a few steps behind one gun and look along the row; with a line of men, stand well back.
     if (u?.guns) { const n = clamp(Math.floor(u.len / 4.4) + 1, 2, u.guns), w = (n % 2 ? 0 : u.len / (n - 1) / 2) + 5, c = -.6; return [geo(u.x + u.ax * w - u.fx * 8, u.z + u.az * w - u.fz * 8), Math.atan2(u.fx + u.ax * c, -(u.fz + u.az * c)) / RAD]; }
     return u && [geo(u.x - u.fx * 45, u.z - u.fz * 45), Math.atan2(u.fx, -u.fz) / RAD]; },
-  _: {cam, units, acts, get look() { return look; }, get light() { return light; }, get era() { return era; }, get terr() { return terr; }, crowd: {TROOPS, CLOSE, PP, PA, get dots() { return pn; }, get bursts() { return shells; }}, fallenLife: j => { const bt = ctx.bt(); return fallenLife(bt, j === bt.i ? bt.plan : window.Moves.plan(bt.b, j), j); }, fallen: j => { const bt = ctx.bt(); return fallen(bt, j === bt.i ? bt.plan : window.Moves.plan(bt.b, j), j); }, REC, get tnow() { return TNOW; }, get guns() { const o = []; for (let g = 0; g < nearGuns.length; g += 3) o.push([nearGuns[g], nearGuns[g + 1]]); return o; }, set idle(v) { idleFix = v; dirty = true; }, set seen(a) { seenBy = a; }, set seenAll(a) { seenAll = a; }, get life() { return LX; }, get clock() { return tbLast; }, get laid() { return laid; }, get hits() { return Array.from(HITS.subarray(0, hits * 5)); }, set: o => { if ('yaw' in o) yawView = o.yaw * RAD; if ('pitch' in o) pitch = o.pitch * RAD; if ('dist' in o) dist = o.dist; if ('fov' in o) cam.fov = o.fov; glide = null; dirty = true; }, H, X, Z, gl}};
+  _: {cam, units, acts, sight: {screened, Y}, get look() { return look; }, get light() { return light; }, get era() { return era; }, get terr() { return terr; }, crowd: {TROOPS, CLOSE, PP, PA, get dots() { return pn; }, get bursts() { return shells; }}, fallenLife: j => { const bt = ctx.bt(); return fallenLife(bt, j === bt.i ? bt.plan : window.Moves.plan(bt.b, j), j); }, fallen: j => { const bt = ctx.bt(); return fallen(bt, j === bt.i ? bt.plan : window.Moves.plan(bt.b, j), j); }, REC, get tnow() { return TNOW; }, get guns() { const o = []; for (let g = 0; g < nearGuns.length; g += 3) o.push([nearGuns[g], nearGuns[g + 1]]); return o; }, set idle(v) { idleFix = v; dirty = true; }, set seen(a) { seenBy = a; }, set seenAll(a) { seenAll = a; }, get life() { return LX; }, get clock() { return tbLast; }, get laid() { return laid; }, get hits() { return Array.from(HITS.subarray(0, hits * 5)); }, set: o => { if ('yaw' in o) yawView = o.yaw * RAD; if ('pitch' in o) pitch = o.pitch * RAD; if ('dist' in o) dist = o.dist; if ('fov' in o) cam.fov = o.fov; glide = null; dirty = true; }, H, X, Z, gl}};
 }
