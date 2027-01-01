@@ -36,10 +36,10 @@ function shooting(x, y, z, yaw, at, since, seed, s, low) {
   if (age < was && age < since) heard('crack', x, z); return since < age ? .8 : v - n;
 }
 // With the classic graphics every figure is a soldier with his pack, so townspeople, and officers indoors, get a plain figure of their own there.
-const PLAIN = {m: '#201d22', w: '#6f7596', W: '#6f7596', g: '#8a7f9c', v: '#5b5140', r: '#1e1c1f', l: '#1c1a1d', u: '#26324f', c: '#8b8a84', b: '#6d6a58'}, LYING = /^(lain|dead|fall|sink|spin|knees|situp|getup)/;
+const PLAIN = {q: '#3d6135', m: '#201d22', w: '#6f7596', W: '#6f7596', g: '#8a7f9c', v: '#5b5140', r: '#1e1c1f', l: '#1c1a1d', u: '#26324f', c: '#8b8a84', b: '#6d6a58'}, LYING = /^(lain|dead|fall|sink|spin|knees|situp|getup)/;
 function simple(a, c, o, y, s, bare) {
   if (K.look?.() || !(a.folk || a.officer && bare) || a.litter || LYING.test(c.act)) return false;
-  const sits = c.act === 'ride', lady = /^[mwWg]$/.test(a.k), key = a.k + (sits ? 1 : 0), coat = PLAIN[a.k] || '#4a4338', hair = a.k === 'l' ? '#1d1613' : ['#3a281a', '#241a14', '#6b4a2c', '#8b867d'][Math.floor((a.seed ?? .41) * 40) % (lady ? 3 : 4)];
+  const sits = c.act === 'ride', lady = /^[mwWg]$/.test(a.k), who_ = a.as || a.k, key = who_ + (sits ? 1 : 0), coat = PLAIN[who_] || '#4a4338', hair = a.k === 'l' || who_ === 'q' ? '#1d1613' : ['#3a281a', '#241a14', '#6b4a2c', '#8b867d'][Math.floor((a.seed ?? .41) * 40) % (lady ? 3 : 4)];
   a.plainG ??= {}; let m = a.plainG[key];
   if (!m) { const cy = (r0, r1, h, x, y, z, c, n = 12) => [new T.CylinderGeometry(r0, r1, h, n), 0, 0, x, y, z, c], ball = (r, x, y, z, c) => [new T.SphereGeometry(r, 12, 9), 0, 0, x, y, z, c], d = sits ? -.42 : 0, P = [cy(lady ? .15 : .19, lady ? .13 : .17, .52, 0, 1.2 + d, 0, coat), cy(.05, .06, .1, 0, 1.5 + d, 0, '#c99f83'), ball(.115, 0, 1.63 + d, 0, '#d3ab8f'), ball(.12, 0, 1.665 + d, .025, hair), box(.03, .04, .03, 0, 1.62 + d, -.12, '#c99f83')];
     for (const e of [-1, 1]) P.push(box(.09, .5, .1, e * .22, 1.19 + d, sits ? -.1 : 0, coat, sits ? -.5 : 0), box(.07, .08, .08, e * .2, .9 + d, sits ? -.26 : 0, '#c99f83'));
@@ -57,7 +57,7 @@ function people(a) {
   if (bare || a.officer || c.look || c.lean) { EX.on = true; EX.bare = !!bare; EX.role = a.officer ? 1 : a.plain ? 3 : null; EX.yaw = (c.look || 0) * RAD; EX.lean = c.lean || 0; }
   if (c.act === 'ride') how = clamp(o.left / .6, .3, 1); if (a.litter && !c.off && K.look?.()) K.look().thing(6, o.x, y - .05, o.z, q0, 1, .5);
   if (simple(a, c, o, y, s, bare)) { EX.on && plain(); a.x = o.x; a.z = o.z; a.y = y; a.yaw = o.yaw; a.act = c.act; if (a.g) carried(a, c, o, y, s, ph); return; }
-  place1(SEAT[a.k] && c.act === 'ride' && K.look?.() ? SEAT[a.k] : a.k, o.x, y, o.z, q0, s, pose, ph, seed, how); if (EX.on) plain(); a.x = o.x; a.z = o.z; a.y = y; a.yaw = o.yaw; a.pose = pose; a.act = c.act; if (a.g) carried(a, c, o, y, s, ph);
+  place1(a.as && K.look?.() ? a.as : SEAT[a.k] && c.act === 'ride' && K.look?.() ? SEAT[a.k] : a.k, o.x, y, o.z, q0, s, pose, ph, seed, how); if (EX.on) plain(); a.x = o.x; a.z = o.z; a.y = y; a.yaw = o.yaw; a.pose = pose; a.act = c.act; if (a.g) carried(a, c, o, y, s, ph);
 }
 // Things people have with them: gear: 'basket' on the arm, 'cane' in the right hand, 'trunk' carried in front, 'paper' held out. A man who digs has a spade, whose two ends look-models.js gives for every moment of the swing.
 const v1 = new T.Vector3(), v2 = new T.Vector3();
