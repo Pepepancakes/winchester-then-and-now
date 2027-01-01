@@ -196,7 +196,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=884b369962').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=f7b6189e7f').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash, rows}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -1043,12 +1043,13 @@ function hidden(x, y, z) { // does a hill stand between the camera and this poin
 let labelT = 0;
 function labels(force, now) {
   if (!force && now - labelT < 60) return; labelT = now;
-  const bt = ctx.bt(), mv = bt ? bt.b.ph[bt.i].m : {}, used = [], gnd = mode === 'ground', list = [], near_ = !!(acted && acted.held) && dist < 45; // near_: close to the people of a scene, whose faces the names of far places would cover
+  const bt = ctx.bt(), mv = bt ? bt.b.ph[bt.i].m : {}, used = [], gnd = mode === 'ground', list = [], near_ = !!(acted && (acted.held || acted.live)) && dist < 45; // near_: close to the people of a scene, whose faces the names of far places would cover
   const add = (el, x, y, z, pri, show, o = {}) => list.push({el, x, y, z, pri, show, ...o});
   for (const id in units) { const u = units[id]; add(u.el, u.x, u.top, u.z, id in mv ? 0 : 1, !(acted && acted.held) || Math.hypot(u.x - cam.position.x, u.z - cam.position.z) < (near_ ? 200 : 900), {must: id in mv, check: gnd}); }
   for (const s of spots) { const v = ctx.visible(s.p), d = Math.hypot(s.x - cam.position.x, s.z - cam.position.z, cam.position.y - Y(s.x, s.z)), hot = ctx.hot(s.p); add(s.el, s.x, Y(s.x, s.z) + (gnd ? 8 : 5), s.z, hot ? 2 : 4, v && (hot && !near_ || d < (near_ ? 150 : s.p.z < 13 ? 14000 : s.p.z < 15 ? 7000 : 3200)), {check: gnd, dot: 1}); }
   for (const s of shots) add(s.el, s.x, Y(s.x, s.z) + 5, s.z, 3, ctx.pics(), {check: gnd, dot: 1});
   if (acted && acted.on) acted.labels(add);
+  if (lives) for (const e of lives.l) add(e.el, e.x, Y(e.x, e.z) + (gnd ? 6 : 5 + dist * .02), e.z, -.5, true, {must: true, check: gnd, dot: 1});
   const pin = ctx.pin(); you.el.textContent = pin ? pin.n : ''; if (pin) { you.x = X(pin.at[1]); you.z = Z(pin.at[0]); add(you.el, you.x, Y(you.x, you.z) + 6, you.z, -1, !(gnd && Math.hypot(you.x - cam.position.x, you.z - cam.position.z) < 80), {must: true, check: gnd}); } else you.el.hidden = true;
   add(town.el, town.x, Y(town.x, town.z) + (gnd ? 30 : 60), town.z, 2.5, !gnd || Math.hypot(town.x - cam.position.x, town.z - cam.position.z) > 900, {});
   for (const h of HILLS) add(h.el, h.x, Y(h.x, h.z) + 60, h.z, 5, !near_, {sky: 1});
@@ -1073,8 +1074,17 @@ function labels(force, now) {
 
 // ---- the acted scenes of the stories ---- (scene.js) The camera flies to the scene, then stays with its people until the user's hand takes over.
 let acted = null, staging = false, fly_ = null, rise_ = 0;
+// The same scenes happen in the battles too, at their own place once the armies have reached it in their step. Each goes on by its own clock, looked at or not; the people are drawn when the camera comes near.
+let lives = null; const SEEN = 300;
+function live_(dt) {
+  const bt = ctx.bt(); if (!bt || ctx.touring?.() || !window.Happens) { if (lives) { for (const e of lives.l) e.el.remove(); lives = null; } return null; }
+  const key = bt.e.id + ':' + bt.i; if (lives?.key !== key) { if (lives) for (const e of lives.l) e.el.remove(); lives = {key, l: window.Happens(bt.e.id, bt.i).map(e => { const el = tagEl('act3', e.name); el.title = 'Go there and hear it told'; el.onclick = v => { v.stopPropagation(); ctx.visit(e); }; return {...e, el, t: e.lo, by: false}; })}; }
+  let best = null, bd = SEEN; const set_ = bt.k >= 1 && !bt.drag;
+  for (const e of lives.l) { const d = Math.hypot(e.x - cam.position.x, e.z - cam.position.z, cam.position.y - Y(e.x, e.z)), by = set_ && d < SEEN * (e.by ? 1.15 : 1); if (!set_) e.t = e.lo; else if (calm) e.t = (e.lo + e.to) / 2; else if (by && !e.by && e.t >= e.to) e.t = e.lo; else e.t = Math.min(e.to, e.t + dt); e.by = by; if (by && d < bd * 1.15) { bd = d; best = e; } }
+  lives.on = best; return best && {live: 1, id: best.id, key: 'live:' + key + best.id, t: best.t, done: best.t >= best.to};
+}
 function stage_(dt, now) {
-  const c = ctx.cue?.(); if (!c && !(acted && acted.on)) return; if (!window.Scenes) return;
+  const l_ = live_(dt), c = ctx.cue?.() || l_; if (!c && !(acted && acted.on)) return; if (!window.Scenes) return;
   acted ||= window.Scenes({T, scene, cam, X, Z, H, Y, RAD, clamp, mix, sm01, short, hash, HT, UPV, EX, plain, place1, cloud, heard, bunting, poleG, poleM, squareG, wideG, figure, cloth, tagEl, COL: ctx.COL, calm, FALLT, dissolve, era: () => era, look: () => look});
   const was = acted.held, v = acted.tick(dt, now, c); dirty = true; if (!acted.on) { fly_ = null; return; } if (!v) { fly_ = null; return; }
   if (!was || !fly_ || fly_.key !== c.key) { const gone = mode === 'ground', far_ = gone ? 1e3 : Math.hypot(v.x - aim.x, v.z - aim.z); if (fly_ && was && far_ < 300) fly_ = {key: c.key, t0: now, ms: 2200, x: aim.x, z: aim.z, d: dist, yaw: yawView, p: pitch, v: ve}; else { staging = true; if (gone) { aim.x = me.x + Math.sin(yawView) * 60; aim.z = me.z - Math.cos(yawView) * 60; dist = 70; pitch = 12 * RAD; mode = 'air'; cam.fov = 45; } follow = null; fly_ = {key: c.key, t0: now, ms: clamp(1800 + far_ * .5, 2000, 3800), x: aim.x, z: aim.z, d: dist, yaw: yawView, p: pitch, v: ve}; staging = false; ui(); } glide = null; }
@@ -1290,7 +1300,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=884b369962'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=f7b6189e7f'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
@@ -1320,7 +1330,7 @@ function draw(now) {
   chase(dt, now); stage_(Math.min(.4, real / 1000), now);
   if (glide) { const g = glide, k = clamp((now - g.t0) / g.ms, 0, 1); g.f(ease(k)); dirty = true; if (k === 1 && glide === g) { glide = null; g.then?.(); } }
   else if (drift_ && !pts.size && !held.size) { yawView += drift_ * dt; dirty = true; } // a story being played turns the view slowly
-  const run = ctx.bt(), ticking = run && run.hour != null && run.k < 1; if (ticking || run && run.hour != null && run.i === draw.i) { goal.h = run.hour; const w = wxAt(goal.d, goal.h); goal.fog = w.fog; goal.cloud = w.cloud; goal.rain = w.rain; } if (run && acted?.on && acted.hour != null) goal.h = acted.hour; // the battle clock moves the sun; in steps of a few minutes, so the ground is not relit every frame
+  const run = ctx.bt(), ticking = run && run.hour != null && run.k < 1; if (ticking || run && run.hour != null && run.i === draw.i) { goal.h = run.hour; const w = wxAt(goal.d, goal.h); goal.fog = w.fog; goal.cloud = w.cloud; goal.rain = w.rain; } if (run && acted?.on && !acted.live && acted.hour != null) goal.h = acted.hour; // the battle clock moves the sun; in steps of a few minutes, so the ground is not relit every frame
   if (Math.abs(light.h - goal.h) > (ticking ? .06 : .01) || Math.abs(light.fog - goal.fog) + Math.abs(light.cloud - goal.cloud) + Math.abs(light.rain - goal.rain) > .005 || light.d !== goal.d || (light.fog > .01 && wasMode !== mode)) { const k = calm || ticking || light.d !== goal.d ? 1 : Math.min(1, dt * 1.6); light.h += (goal.h - light.h) * k; light.fog += (goal.fog - light.fog) * k; light.cloud += (goal.cloud - light.cloud) * k; light.rain += (goal.rain - light.rain) * k; light.d = goal.d; setLight(); tellSky(); tuftAt = null; dirty = true; }
   if (ticking && run.life) tellSky(); // in slow motion the hour is told to the second
   if (light.fog > .01) { const p = mode === 'air' ? aim : me, y = (H(p.x, p.z) + 5) * ve; MIST[1] = MIST[3] && !calm ? MIST[1] + (y - MIST[1]) * Math.min(1, dt * 1.2) : y; MIST[3] = 1; } else MIST[3] = 0;
@@ -1344,7 +1354,7 @@ let veil = null; function dissolve() {
 // In slow motion single men can be watched, so the view comes nearer than for a whole line.
 function action(id) { if (!on || ctx.touring?.()) return; requestAnimationFrame(() => requestAnimationFrame(() => { const u = units[id]; if (!on || !u || u.x == null) return; if (mode === 'air') { watch(id); const near = ctx.bt()?.life === 1 ? .42 : ctx.bt()?.life === 5 ? .6 : 1; if (fz === 1 || fz === slowZ) fz = slowZ = near; return; } const d = Math.hypot(u.x - me.x, u.z - me.z); if (d < 2500) { const f = yawView, t = short(bearing(me.x, me.z, u.x, u.z) - f); tween(900, k => { yawView = f + t * k; }); } })); }
 return {ready, open, close, dissolve, action, visit, lit: hour => { stopHour = typeof hour === 'number' ? hour : null; stopDay = ctx.date().slice(0, 10); aimLight(); dirty = true; }, pose, frame, stand, step, old, focus, follow: v => v === false ? unfollow() : typeof v === 'string' ? watch(v, true) : watch(hottest()), next: nextUnit, get following() { return follow ? follow.id : null; }, get on() { return on; }, get mode() { return mode; }, get frames() { return frames; }, loud: () => performance.now() - lastShot < 4000,
-  newLook, graphics: v => v ? setGfx(v) : gfxNow(), landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide || !!(fly_ && acted?.held && performance.now() - fly_.t0 < fly_.ms * .8), get acted() { return acted; }, drift: r => { drift_ = calm ? 0 : r || 0; },
+  newLook, graphics: v => v ? setGfx(v) : gfxNow(), landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide || !!(fly_ && acted?.held && performance.now() - fly_.t0 < fly_.ms * .8), get acted() { return acted; }, get lives() { return lives; }, /* somebody is watching a scene that is not over: the battle waits for it */ get watched() { return !calm && !!lives?.on && lives.on.t < lives.on.to; }, drift: r => { drift_ = calm ? 0 : r || 0; },
   at: (lat, lng) => { const x = X(lng), z = Z(lat); return screen(x, Y(x, z), z); }, behind: id => { const u = units[id];
     // With a battery, stand a few steps behind one gun and look along the row; with a line of men, stand well back.
     if (u?.guns) { const n = clamp(Math.floor(u.len / 4.4) + 1, 2, u.guns), w = (n % 2 ? 0 : u.len / (n - 1) / 2) + 5, c = -.6; return [geo(u.x + u.ax * w - u.fx * 8, u.z + u.az * w - u.fz * 8), Math.atan2(u.fx + u.ax * c, -(u.fz + u.az * c)) / RAD]; }

@@ -37,7 +37,7 @@ function thenNow() {
 // The flat version of the 1860s: woods, farms and lesser roads from the Army’s survey.
 let eraIn = null, farms = [];
 function era() {
-  eraIn ||= fetch('era.json?v=884b369962').then(r => r.json()).then(d => {
+  eraIn ||= fetch('era.json?v=f7b6189e7f').then(r => r.json()).then(d => {
     const ll = p => p.map(([x, z]) => [39.18 - z / 111132, -78.16 + x / (111320 * Math.cos(39.18 * Math.PI / 180))]), o = {renderer: roadsR, pane: 'roads', interactive: false};
     const box = ([x, z, a, w, h]) => { const c = Math.cos(a * Math.PI / 180) / 2, s = Math.sin(a * Math.PI / 180) / 2; return [ll([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => [x + c * w * i - s * h * j, z + s * w * i + c * h * j]))]; }, inTown = m => [...d.town.slice(0, d.traced), ...d.marks.filter(q => q[0] !== 'ruin').map(q => [...q.slice(2, 8), [0, 1, 4][q[8]]])].filter(t => m === ([0, 6].includes(t[6]) ? 0 : t[6] === 4 ? 2 : 1)).map(box);
     LK.era = L.featureGroup([L.polygon(d.creek.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...['#a0523f', '#b59a5c', '#7d8790'].map((c, m) => L.polygon(inTown(m), {...o, stroke: false, fill: true, fillColor: c, fillOpacity: .8})), L.polygon(d.woods.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#56733a', fillOpacity: .45}), L.polyline(d.roads.filter(r => r[0] === 'r').map(r => ll(r[1])), {...o, color: C.old, weight: 1.4, opacity: .75}), L.polyline([...d.streets, d.lane].map(ll), {...o, color: C.old, weight: 1.8, opacity: .8}), L.polyline(ll(d.rail), {...o, color: '#3b3b3b', weight: 2, dashArray: '6 4'}), L.polyline(d.stone.map(ll), {...o, color: '#3b3b3b', weight: 2.2}), L.polygon(d.ponds.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...d.farms.filter(f => f[1] !== 'n').map(f => L.circleMarker(ll([[f[2], f[3]]])[0], {...o, radius: 2.6, stroke: false, fill: true, fillColor: '#14191c', fillOpacity: .85}))]);
@@ -301,7 +301,7 @@ function goStep(i, move = true, camera = true) {
   for (const id in to) { put(id, move && plan.first[id] || rest[id]); bt.u[id].trail.setLatLngs(move ? [] : whole(id)); }
   tags(); paintStep(); land?.step(frame(b, i), camera);
   const dur = playing ? 1500 : plan.dur * (bt.slow || 1); bt.dur = dur; // a story being played may stretch the step over its narration
-  const next = () => { if (!bt) return; bt.stopped = false; paintCtl(); if (bt.auto) bt.timer = setTimeout(() => { if (i + 1 < b.ph.length) goStep(i + 1); else { bt.auto = false; bt.done = true; paintStep(); } }, playing ? 900 : slowOn() ? 6000 : Math.max(2500, ph.x.length * 48 - dur / pace()) / Math.max(1, pace())); };
+  const next = () => { if (!bt) return; bt.stopped = false; paintCtl(); const on_ = () => { if (!bt || !bt.auto) return; if (land?.on && land.watched) { bt.timer = setTimeout(on_, 1000); return; } if (i + 1 < b.ph.length) goStep(i + 1); else { bt.auto = false; bt.done = true; paintStep(); } }; if (bt.auto) bt.timer = setTimeout(on_, playing ? 900 : slowOn() ? 6000 : Math.max(2500, ph.x.length * 48 - dur / pace()) / Math.max(1, pace())); };
   // Everything at k of the way through the step. Always worked out afresh from the plan, so that going backward is as sound as going forward.
   const show = k => {
     bt.k = bt.shown = k; const all = k < 1 ? Moves.at(plan, k, !!slowOn()) : plan.end;
@@ -363,7 +363,7 @@ function paintStep() {
   const {b, i} = bt, ph = b.ph[i];
   paintCtl(); tick();
   $('bars').innerHTML = b.ph.map((p, j) => `<button data-step="${j}" ${j === i ? 'aria-current="step"' : ''} class="${j <= i ? 'on' : ''}" aria-label="${esc(p.t + ', ' + p.n)}" title="${esc(p.t)}"></button>`).join('');
-  el.innerHTML = `<div class="clock">${esc(ph.t)}</div>${bt.plan?.clock || bt.plan?.caps.length ? '<div id="tick" aria-hidden="true"></div>' : ''}<h3>${esc(ph.n)}</h3><p>${esc(ph.x)}</p>${Object.entries(PICS).filter(([, p]) => p.b?.[0] === bt.e.id && p.b[1] === i).map(thumb).join('')}${said(v => v.b?.[0] === bt.e.id && v.b[1] === i)}`;
+  el.innerHTML = `<div class="clock">${esc(ph.t)}</div>${bt.plan?.clock || bt.plan?.caps.length ? '<div id="tick" aria-hidden="true"></div>' : ''}<h3>${esc(ph.n)}</h3>${tour && window.Happens?.(bt.e.id, i).length ? `<div class="acts"><div class="date">Happening here, up close</div>${window.Happens(bt.e.id, i).map((e, j) => `<button data-act="${j}">${esc(e.name)}</button>`).join('')}</div>` : ''}<p>${esc(ph.x)}</p>${Object.entries(PICS).filter(([, p]) => p.b?.[0] === bt.e.id && p.b[1] === i).map(thumb).join('')}${said(v => v.b?.[0] === bt.e.id && v.b[1] === i)}`;
   tick();
 }
 // The hour to the second, for slow motion.
@@ -516,6 +516,7 @@ $('card').onclick = e => {
     if (b.dataset.slow) setSlow(+b.dataset.slow); if (b.id === 'bact') nextAct();
     if (b.id === 'bplay') playPause();
     if (b.id === 'bprev' || b.id === 'bnext') { stop(); goStep(Math.min(last, Math.max(0, bt.i + (b.id === 'bnext' ? 1 : -1))), b.id === 'bnext'); }
+    if (b.dataset.act) return tour.visit(window.Happens(bt.e.id, bt.i)[+b.dataset.act]);
     if (b.dataset.step) { stop(); goStep(+b.dataset.step); $('bars').children[bt.i].focus(); }
   }
   if ('leave' in b.dataset) { stop(); ev = null; hot = []; clearArmy(); chips(); marks(); showHold(hold(day)); return; }
@@ -761,7 +762,7 @@ $('held').onclick = e => { if (e.target.closest('.shut')) then_(); };
 // ---- 3D view ----
 let wait3 = null;
 const standBtn = at => `<button class="to3" data-stand="${at.join()}">Stand here in 3D</button>`;
-const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=884b369962'; s.onload = y; s.onerror = n; document.head.append(s); });
+const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=f7b6189e7f'; s.onload = y; s.onerror = n; document.head.append(s); });
 const camera3 = () => { const c = map.getCenter(), v = view(), s = map.getSize(), q = map.containerPointToLatLng([(v.l + s.x - v.r) / 2, (v.t + s.y - v.b) / 2]); return [q.lat, q.lng, 40075016 * Math.cos(c.lat * Math.PI / 180) / 2 ** (map.getZoom() + 8) * s.y / .8284]; };
 // Turns the 3D view on or off. It carries the same place, scale and battle step across.
 async function three(on = !land?.on) {
@@ -779,7 +780,7 @@ async function three(on = !land?.on) {
       if (!window.Land) { await Promise.all((window.PART_FILES || []).map(f => load('parts/' + f + '.js'))); await Promise.all([load('era.js'), load('acts.js').then(() => load('land.js')), load('scene.js')]); }
       const l = Land({COL, PLACES, PICS, OLD, DETAIL, calm, bt: () => bt, then: () => then3, mark: (m, at) => { stop(); noteTip(m, at); }, free: () => { const v = view(), h = $('held'); if (!h.hidden && !small() && !h.style.maxWidth) v.b = h.offsetHeight + 76; return v; }, visible: p => LAYERS.includes(p.k) || hot.includes(p.id) ? visible(p) : true, hot: p => hot.includes(p.id), pics: () => pics, pin: () => pin && !bt ? pinned : pinned && land?.mode === 'ground' ? pinned : null,
         icon: k => `<svg viewBox="0 0 18 18" width="16" height="16" fill="#14191c" stroke="#f1f1e6" stroke-width=".8">${ICON[k]}</svg>`, date: () => new Date(day * DAY).toISOString(),
-        touring: () => !!tour?.on, cue: () => tour?.cue, letgo: () => tour?.letgo(), unitTip, click: ll => { if (ll) tapped(L.latLng(ll)); else closeTip(); }, place: p => { stop(); bt || tour?.on ? placeTip(p) : showPlace(p); }, picture: k => { stop(); showPic(k); }, moved: () => tipAt && placeAt(), frame: () => bt && frame(bt.b, bt.i), rows: rowsIn});
+        touring: () => !!tour?.on, cue: () => tour?.cue, letgo: () => tour?.letgo(), visit: e => tour?.visit(e), unitTip, click: ll => { if (ll) tapped(L.latLng(ll)); else closeTip(); }, place: p => { stop(); bt || tour?.on ? placeTip(p) : showPlace(p); }, picture: k => { stop(); showPic(k); }, moved: () => tipAt && placeAt(), frame: () => bt && frame(bt.b, bt.i), rows: rowsIn});
       await l.ready; land = l; land.old(over?.k, fade);
     }
     document.body.classList.add('three'); land.open(...camera3()); if (!(bt && !tour?.on && land.focus())) land.tilt(); return true;
@@ -811,7 +812,7 @@ tour = window.Tour?.({$, esc, map, calm, num, long, P, PLACES, PICS, SRC, EVENTS
 
 // ---- start ----
 face(); chips(); setDay(day); flyEvent(ev);
-const rowsIn = fetch('map.json?v=884b369962').then(r => r.json()).then(rows => {
+const rowsIn = fetch('map.json?v=f7b6189e7f').then(r => r.json()).then(rows => {
   const g = {};
   for (const r of rows) {
     if (r.k in W) (g[r.k === 'w' && r.n === 'Town Run' ? 'run' : r.k] ||= []).push(...r.l);
@@ -826,7 +827,7 @@ const rowsIn = fetch('map.json?v=884b369962').then(r => r.json()).then(rows => {
   }
   weights(); labels(); const h = hold(day)[1]; LK.city.setStyle({color: COL[h], fillColor: COL[h]}); return rows;
 }).catch(() => []);
-fetch('addresses.csv?v=884b369962').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
+fetch('addresses.csv?v=f7b6189e7f').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
 const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0); dem = {w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data}; Moves.height = Fire.height = (x, z) => height(...Moves.LL(x, z)); }; im.src = 'elevation.png';
 marks();
 }
