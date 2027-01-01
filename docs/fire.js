@@ -9,6 +9,7 @@
 //   in front of it: within 50 degrees of square to its line, on either face (a line can face about; a battery turns freely);
 //   not behind a friendly unit: the shortest line of fire must not cross one of its own side that is more than 60 m off
 //     (closer than that the two stand in the same line). A battery fires over the heads of its own side except at canister reach;
+//   not guns that have been taken: a battery left on the field (f: 'lost') is nobody's target any more;
 //   in sight: no hill standing in the way. The heights come from elevation.png, about 55 m to the dot, and the units' places are good to some tens of metres,
 //     so only a real hill counts: ground more than 4 m above the straight line between the two for muskets and carbines, more than 10 m for a battery,
 //     which was sited to see over the swells in front of it and whose shell came down from above.
@@ -57,7 +58,7 @@ window.Fire = (() => {
   // What u could fire at within the distance R: every enemy with why it passes or fails. ok: 0 passes, 1 out of reach, 2 not in front, 3 behind a friend, 4 out of sight.
   function look(u, list, R) {
     const out = [], nx = Math.sin(u.a), nz = Math.cos(u.a);
-    for (const e of list) { if (e.side === u.side) continue; const c = near(u, e), d = c[0], dx = c[3] - c[1], dz = c[4] - c[2], dot = (dx * nx + dz * nz) / (d || 1), o = {id: e.id, d, sg: dot < 0 ? -1 : 1, px: c[1], pz: c[2], qx: c[3], qz: c[4], ok: 0, by: null};
+    for (const e of list) { if (e.side === u.side || e.lost) continue; const c = near(u, e), d = c[0], dx = c[3] - c[1], dz = c[4] - c[2], dot = (dx * nx + dz * nz) / (d || 1), o = {id: e.id, d, sg: dot < 0 ? -1 : 1, px: c[1], pz: c[2], qx: c[3], qz: c[4], ok: 0, by: null};
       if (d > R) o.ok = 1; else if (u.kind !== 2 && d > 25 && Math.abs(dot) < COS) o.ok = 2; else if ((u.kind !== 2 || d < RANGE.can) && (o.by = masked(u, list, c[1], c[2], c[3], c[4]))) o.ok = 3; else if (d > 25 && !sees(c[1], c[2], c[3], c[4], u.kind === 2 ? RANGE.riseGuns : RANGE.rise)) o.ok = 4;
       out.push(o); }
     return out.sort((a, b) => a.d - b.d);
@@ -76,6 +77,6 @@ window.Fire = (() => {
     return out;
   }
   // The list for solve from what the page keeps: now[id] = [lat, lng, angle, length], st[id] = the movement engine's state, units = the battle's unit table.
-  const from = (now, st, units) => Object.keys(now).map(id => { const p = now[id], s = st?.[id] || {}, U = units[id]; return {id, side: U[0], kind: U[2] || 0, guns: U[2] === 2 ? U[3] || 0 : 0, x: X(p[1]), z: Z(p[0]), a: p[2] * RAD, len: p[3], moving: !!s.moving, limber: !!s.limber, rout: s.rout || 0, form: s.form || 0, skirm: s.skirm || 0, hx: s.moving ? s.hx : 0, hz: s.moving ? s.hz : 0}; });
+  const from = (now, st, units) => Object.keys(now).map(id => { const p = now[id], s = st?.[id] || {}, U = units[id]; return {id, side: U[0], kind: U[2] || 0, guns: U[2] === 2 ? U[3] || 0 : 0, x: X(p[1]), z: Z(p[0]), a: p[2] * RAD, len: p[3], moving: !!s.moving, limber: !!s.limber || !!s.lost, lost: !!s.lost, rout: s.rout || 0, form: s.form || 0, skirm: s.skirm || 0, hx: s.moving ? s.hx : 0, hz: s.moving ? s.hz : 0}; });
   return {RANGE, solve, look, near, masked, sees, able, roving, onto, reach, from, set height(f) { height = f; gen++; }, get height() { return height; }, get gen() { return gen; }};
 })();

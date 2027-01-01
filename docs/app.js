@@ -22,14 +22,14 @@ for (const [n, z] of [['roads', 410], ['old', 420], ['arrows', 610], ['names', 6
 const roadsR = L.canvas({pane: 'roads', padding: .3}), arrowsR = L.svg({pane: 'arrows', padding: .6});
 const LK = {}, PIKES = [[/^(Martinsburg Pike|Valley Avenue|Valley Pike)$/, 'Valley Pike'], [/^Berryville (Pike|Avenue)$/, 'Berryville Pike'], [/^Front Royal Pike$/, 'Front Royal Road'], [/^Millwood (Pike|Avenue)$/, 'Millwood Road'], [/^Cedar Creek Grade$/, 'Cedar Creek Grade'], [/^Old Charles Town Road$/, 'Charles Town Road'], [/^(Northwestern Pike)$/, 'Northwestern Turnpike']];
 const pike = n => (PIKES.find(p => p[0].test(n)) || [])[1];
-const W = {m: [1.6, 5], t: [1.4, 4.5], p: [1.2, 4], s: [.9, 3.2], r: [.35, 2.4], x: [.7, 1.6], w: [1, 2.6], W: [.6, 1], city: [1.6, 2.6], old: [2.2, 4.4]};
-const C = {m: '#fff', t: '#fff', p: '#fff', s: '#fbfbf5', r: '#f5f5ec', x: '#5d625f', w: '#5c8fa8', W: '#5c8fa8', old: '#6e4a24', city: '#23508f'};
+const W = {m: [1.6, 5], t: [1.4, 4.5], p: [1.2, 4], s: [.9, 3.2], r: [.35, 2.4], x: [.7, 1.6], w: [1, 2.6], run: [1, 2.6], W: [.6, 1], city: [1.6, 2.6], old: [2.2, 4.4]};
+const C = {m: '#fff', t: '#fff', p: '#fff', s: '#fbfbf5', r: '#f5f5ec', x: '#5d625f', w: '#5c8fa8', run: '#5c8fa8', W: '#5c8fa8', old: '#6e4a24', city: '#23508f'};
 function weights() {
   const f = Math.min(1, Math.max(0, (map.getZoom() - 11.5) / 4.5));
   for (const k in W) LK[k]?.setStyle({weight: W[k][0] + (W[k][1] - W[k][0]) * f});
 }
 function thenNow() {
-  for (const k of ['W', 'm', 't', 'p', 's', 'r']) if (LK[k]) then ? LK[k].remove() : LK[k].addTo(map);
+  for (const k of ['W', 'm', 't', 'p', 's', 'r', 'run']) if (LK[k]) then ? LK[k].remove() : LK[k].addTo(map);
   if (LK.old) { then ? LK.old.addTo(map) : LK.old.remove(); }
   if (LK.era) { then ? LK.era.addTo(map) : LK.era.remove(); }
   chips(); labels(); if (then && !LK.era) era();
@@ -37,7 +37,7 @@ function thenNow() {
 // The flat version of the 1860s: woods, farms and lesser roads from the Army’s survey.
 let eraIn = null, farms = [];
 function era() {
-  eraIn ||= fetch('era.json?v=a4fe3cf43f').then(r => r.json()).then(d => {
+  eraIn ||= fetch('era.json?v=1da44ab61f').then(r => r.json()).then(d => {
     const ll = p => p.map(([x, z]) => [39.18 - z / 111132, -78.16 + x / (111320 * Math.cos(39.18 * Math.PI / 180))]), o = {renderer: roadsR, pane: 'roads', interactive: false};
     const box = ([x, z, a, w, h]) => { const c = Math.cos(a * Math.PI / 180) / 2, s = Math.sin(a * Math.PI / 180) / 2; return [ll([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => [x + c * w * i - s * h * j, z + s * w * i + c * h * j]))]; }, inTown = m => [...d.town.slice(0, d.traced), ...d.marks.filter(q => q[0] !== 'ruin').map(q => [...q.slice(2, 8), [0, 1, 4][q[8]]])].filter(t => m === ([0, 6].includes(t[6]) ? 0 : t[6] === 4 ? 2 : 1)).map(box);
     LK.era = L.featureGroup([L.polygon(d.creek.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...['#a0523f', '#b59a5c', '#7d8790'].map((c, m) => L.polygon(inTown(m), {...o, stroke: false, fill: true, fillColor: c, fillOpacity: .8})), L.polygon(d.woods.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#56733a', fillOpacity: .45}), L.polyline(d.roads.filter(r => r[0] === 'r').map(r => ll(r[1])), {...o, color: C.old, weight: 1.4, opacity: .75}), L.polyline([...d.streets, d.lane].map(ll), {...o, color: C.old, weight: 1.8, opacity: .8}), L.polyline(ll(d.rail), {...o, color: '#3b3b3b', weight: 2, dashArray: '6 4'}), L.polyline(d.stone.map(ll), {...o, color: '#3b3b3b', weight: 2.2}), L.polygon(d.ponds.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...d.farms.filter(f => f[1] !== 'n').map(f => L.circleMarker(ll([[f[2], f[3]]])[0], {...o, radius: 2.6, stroke: false, fill: true, fillColor: '#14191c', fillOpacity: .85}))]);
@@ -133,10 +133,10 @@ function arrows(e) {
 // ---- battles, step by step ----
 // Every step moves some units; the rest stay where they were. at[i] holds every unit's place once step i is over.
 for (const b of Object.values(BATTLES)) {
-  let s = Object.fromEntries(Object.entries(b.from || {}).map(([u, m]) => [u, m.p]));
+  let s = Object.fromEntries(Object.entries(b.from || {}).map(([u, m]) => [u, m.p])); const quiet = new Set(Object.keys(b.from || {}).filter(u => b.from[u].q)); // q: far from the fighting, on the way to it or from it: the map need not show where such a unit sets out
   b.at = b.ph.map(p => {
     const was = s; s = {...s};
-    for (const [u, m] of Object.entries(p.m)) { if (was[u]) m.c = curve([was[u].slice(0, 2), ...(m.v || []), m.p.slice(0, 2)]); s[u] = m.p; }
+    for (const [u, m] of Object.entries(p.m)) { if (was[u] && !quiet.has(u)) m.c = curve([was[u].slice(0, 2), ...(m.v || []), m.p.slice(0, 2)]); s[u] = m.p; m.q ? quiet.add(u) : quiet.delete(u); }
     for (const q of p.mid || []) for (const [u, m] of Object.entries(q.m || {})) if (!(u in p.m)) s[u] = m.p;
     for (const u of p.off || []) delete s[u];
     return s;
@@ -170,7 +170,7 @@ function unit(id) {
 function put(id, st) {
   const u = bt.u[id] ||= unit(id), p = st.p, col = st.spine && st.form > 0, l = col ? st.spine.map(q => Moves.LL(q[0], q[1])) : ends(p);
   bt.now[id] = p; bt.st[id] = st; u.bars.forEach(x => x.setLatLngs(l));
-  const look = (col ? Math.round(st.form * 4) : 0) + (st.rout > .5 ? 8 : 0);
+  const look = (col ? Math.round(st.form * 4) : 0) + (st.rout > .5 ? 8 : 0); u.tag.getElement()?.classList.toggle('lost', !!st.lost);
   if (look !== u.look) { u.look = look; const f = (look & 7) / 4, broke = look > 7; u.bars.forEach((x, i) => x.setStyle({weight: u.wide[i] * (1 - f * (i ? .55 : .42)), dashArray: i === 2 ? '3 5' : broke && i ? '2 9' : null, opacity: broke && !i ? .55 : 1})); }
   if (st.skirm > .05) {
     let near = 1e9, sg = 1; const r = p[2] * Math.PI / 180, n = [Math.cos(r) / 111132, -Math.sin(r) / 86291.37];
@@ -286,10 +286,12 @@ function startBattle(e) {
 }
 // What the camera has to hold: the units that move in this step, where they came from, and anyone standing close to where they end up.
 const frame = (b, i) => {
-  const mv = b.ph[i].m, near = Object.entries(b.at[i]).filter(([u, p]) => !(u in mv) && Object.values(mv).some(m => map.distance(m.p.slice(0, 2), p.slice(0, 2)) < 1500)).map(q => q[1]);
+  const mv = Object.fromEntries(Object.entries(b.ph[i].m).filter(q => !q[1].q)), near = Object.entries(b.at[i]).filter(([u, p]) => !(u in mv) && Object.values(mv).some(m => map.distance(m.p.slice(0, 2), p.slice(0, 2)) < 1500)).map(q => q[1]);
   return [...Object.values(mv).flatMap(m => [...(m.c || []), ...ends(m.p)]), ...near.flatMap(ends)];
 };
 function goStep(i, move = true, camera = true) {
+  // The picture fades over from one step to the next: the men stand where they stood, and only what their hands are doing changes.
+  if (bt.i !== i && bt.plan && land?.on) land.dissolve();
   const b = bt.b, ph = b.ph[i], to = b.at[i], plan = Moves.plan(b, i), rest = Moves.rest(b, i);
   cancelAnimationFrame(bt.raf); clearTimeout(bt.timer); map.off('moveend', bt.fly); bt.live = bt.stopped = bt.drag = false; bt.shown = null;
   closeTip(); hush(); bt.i = i; move &&= !calm; if (!i && move) Sound.roll();
@@ -542,7 +544,7 @@ function lay(k) {
   $('fade').hidden = !over; chips(); labels(); land?.old(over?.k, fade);
   const go = document.querySelector('#card [data-m]'); if (go) go.hidden = over?.k === go.dataset.m;
   if (!over) return;
-  $('fname').textContent = OLD[k].n.slice(0, 4);
+  $('fname').textContent = OLD[k].b ? 'July 1864' : OLD[k].n.slice(0, 4);
 }
 function showOld(k) {
   lay(k); if (!over || bt || tour?.on) return; // in a battle the map just goes under the units
@@ -553,7 +555,7 @@ function showOld(k) {
 $('fr').oninput = () => { fade = $('fr').value / 100; map.getPane('old').style.opacity = fade; land?.old(over?.k, fade); };
 $('fr').onchange = () => labels();
 function chips() {
-  $('chips').innerHTML = `<button data-three aria-pressed="${!!land?.on}" ${wait3 ? 'disabled' : ''}>${wait3 ? 'Loading…' : '3D view'}</button>` + Object.keys(OLD).map(k => `<button data-old="${k}" aria-pressed="${over?.k === k}" title="${esc(OLD[k].n)}">${OLD[k].n.slice(0, 4)} map</button>`).join('') + `<button data-then aria-pressed="${land?.on ? then3 : then}">1860s landscape</button>` + ['fort', 'hq', 'hosp', 'life', 'cem'].map(k => `<button data-k="${k}" aria-pressed="${shown.has(k)}">${KINDS[k]}</button>`).join('') + `<button data-pics aria-pressed="${pics}">Pictures</button>` + '<button data-about>Sources</button>';
+  $('chips').innerHTML = `<button data-three aria-pressed="${!!land?.on}" ${wait3 ? 'disabled' : ''}>${wait3 ? 'Loading…' : '3D view'}</button>` + Object.keys(OLD).map(k => `<button data-old="${k}" aria-pressed="${over?.k === k}" title="${esc(OLD[k].n)}">${OLD[k].b || OLD[k].n.slice(0, 4)} map</button>`).join('') + `<button data-then aria-pressed="${land?.on ? then3 : then}">1860s landscape</button>` + ['fort', 'hq', 'hosp', 'life', 'cem'].map(k => `<button data-k="${k}" aria-pressed="${shown.has(k)}">${KINDS[k]}</button>`).join('') + `<button data-pics aria-pressed="${pics}">Pictures</button>` + '<button data-about>Sources</button>';
 }
 function showKind(k) {
   shown.add(k); const ps = PLACES.filter(p => p.k === k);
@@ -759,7 +761,7 @@ $('held').onclick = e => { if (e.target.closest('.shut')) then_(); };
 // ---- 3D view ----
 let wait3 = null;
 const standBtn = at => `<button class="to3" data-stand="${at.join()}">Stand here in 3D</button>`;
-const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=a4fe3cf43f'; s.onload = y; s.onerror = n; document.head.append(s); });
+const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=1da44ab61f'; s.onload = y; s.onerror = n; document.head.append(s); });
 const camera3 = () => { const c = map.getCenter(), v = view(), s = map.getSize(), q = map.containerPointToLatLng([(v.l + s.x - v.r) / 2, (v.t + s.y - v.b) / 2]); return [q.lat, q.lng, 40075016 * Math.cos(c.lat * Math.PI / 180) / 2 ** (map.getZoom() + 8) * s.y / .8284]; };
 // Turns the 3D view on or off. It carries the same place, scale and battle step across.
 async function three(on = !land?.on) {
@@ -809,22 +811,22 @@ tour = window.Tour?.({$, esc, map, calm, num, long, P, PLACES, PICS, SRC, EVENTS
 
 // ---- start ----
 face(); chips(); setDay(day); flyEvent(ev);
-const rowsIn = fetch('map.json?v=a4fe3cf43f').then(r => r.json()).then(rows => {
+const rowsIn = fetch('map.json?v=1da44ab61f').then(r => r.json()).then(rows => {
   const g = {};
   for (const r of rows) {
-    if (r.k in W) (g[r.k] ||= []).push(...r.l);
+    if (r.k in W) (g[r.k === 'w' && r.n === 'Town Run' ? 'run' : r.k] ||= []).push(...r.l);
     const o = r.n && pike(r.n); if (o && r.k !== 'w') { (g.old ||= []).push(...r.l); r.old = o; }
     if (r.n && !/^[wWx]|city/.test(r.k)) streets.push(r);
   }
   streets.sort((a, b) => 'mtpsr'.indexOf(a.k) - 'mtpsr'.indexOf(b.k));
-  for (const k of ['W', 'w', 'city', 'r', 'x', 's', 'p', 't', 'm', 'old']) if (g[k]) {
+  for (const k of ['W', 'w', 'run', 'city', 'r', 'x', 's', 'p', 't', 'm', 'old']) if (g[k]) {
     const o = {renderer: roadsR, pane: 'roads', color: C[k], interactive: false, smoothFactor: 1.2, opacity: k === 'x' ? .5 : .92};
     LK[k] = k === 'W' || k === 'city' ? L.polygon(g[k].map(q => [q]), {...o, fill: true, fillColor: C[k], fillOpacity: k === 'W' ? .8 : .2}) : L.polyline(g[k], o);
     if (k !== 'old') LK[k].addTo(map);
   }
   weights(); labels(); const h = hold(day)[1]; LK.city.setStyle({color: COL[h], fillColor: COL[h]}); return rows;
 }).catch(() => []);
-fetch('addresses.csv?v=a4fe3cf43f').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
+fetch('addresses.csv?v=1da44ab61f').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
 const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0); dem = {w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data}; Moves.height = Fire.height = (x, z) => height(...Moves.LL(x, z)); }; im.src = 'elevation.png';
 marks();
 }
