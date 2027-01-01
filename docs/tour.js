@@ -1,5 +1,7 @@
 // The story player: guided tours, stop by stop, over the flat map and the 3D view. Stories live in story-*.js files, format:
 // (window.STORIES ||= []).push({id, name, blurb, stops: [{t, x, day, battle: [event, step], at, view: {stand: azimuth} | {dist, pitch, yaw, fixed: keep this view when the story plays by itself} | {map: zoom}, hour, route, guess, sure: a solid documented line, pic, show: [place ids to label], q: {q, by, who, d, f}, s: [keys or [title, url]]}]})
+// A stop may be acted out in 3D (scene.js): scene: {id, cam, cues: [[words in the sentence at which it happens ('' the start, 'q' the quotation), second of the scene], ...], to: where the scene's clock stops}.
+// eye: whose account the stop itself is, eyes: [{name, t, x, q, s, scene}] the same moment as others lived it. Choosing one reads that account and shows it from there.
 function Tour(ctx) {
 const {$, esc, map, calm, PICS, SRC} = ctx, el = $('story'), btn = $('stories'), stories = () => window.STORIES || [], MAIN = () => stories().find(s => s.id === 'winchester') || stories()[0];
 const TRI = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1l12 7-12 7z"/></svg>';
@@ -8,7 +10,8 @@ let on = false, story = null, at = 0, list = false, saved = null, me = 0; // me 
 let put3 = false, flat = false, broken = false, reading = null, timer = 0;
 // Playing hands-free: auto while it runs, paused while it waits for the person, ended on the closing page. piece is the sentence being read, run goes up whenever the playing is interrupted.
 let auto = false, paused = false, ended = false, mute = false, piece = 0, run = 0, poll = 0, clock = 0, t0 = 0, spent = 0, landed = -1, landedAt = 0;
-const trail = L.layerGroup(), stop = () => story.stops[at];
+let eye = -1, kick = 0, fresh = false, loose = false, seen = 0, seenAt = 0; // eye: whose account is on; kick goes up when the scene is to be taken up again; loose: the person has moved the view away from it; seen: seconds of the account gone by, without a voice, at the moment seenAt
+const trail = L.layerGroup(), base = () => story.stops[at], stop = () => { const s = base(), e = s.eyes?.[eye]; return e ? e.as ||= {...s, route: null, pic: null, q: null, s: s.s, ...e, eyes: null} : s; };
 
 // ---- the panel ----
 const links = a => a?.length ? `<details><summary>Sources</summary><div class="src">${a.map(k => Array.isArray(k) ? k : SRC[k]).filter(Boolean).map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join('')}</div></details>` : '';
@@ -24,11 +27,14 @@ function paint() {
     $('stext').innerHTML = `<button id="sx" data-x="leave">Leave</button><div class="date">${esc(story.name)}</div><h2 tabindex="-1">${main ? 'The end of the tour' : 'The end of this story'}</h2><p>${main ? 'That was the whole war in Winchester in one sitting. The other stories go deeper into four parts of it.' : 'The other stories are below.'}</p><div class="date">Go deeper</div>${rows(s => s !== story)}<button class="again" data-play="${stories().indexOf(story)}">Play this one again</button>`;
   } else {
     const s = stop(), n = story.stops.length, q = s.q;
-    $('stext').innerHTML = `<button id="sx" data-x="leave">Leave</button><div class="date">${esc(story.name)}, stop ${at + 1} of ${n}</div><h2 tabindex="-1">${esc(s.t)}</h2><p>${esc(s.x)}</p>${s.pic && PICS[s.pic] ? ctx.thumb([s.pic, PICS[s.pic]]) : ''}${q ? `<figure class="say" id="squote"><blockquote>“${esc(q.q)}”</blockquote><figcaption><b>${esc(q.by)}</b>${[q.who, q.d].filter(Boolean).map(v => ', ' + esc(v)).join('')}</figcaption></figure>` : ''}${s.route && s.guess ? '<p class="note">The dashed route is a best guess.</p>' : ''}${links(s.s)}`;
+    $('stext').innerHTML = `<button id="sx" data-x="leave">Leave</button><div class="date">${esc(story.name)}, stop ${at + 1} of ${n}</div><h2 tabindex="-1">${esc(s.t)}</h2>${loose ? again() : ''}${strip()}<p>${esc(s.x)}</p>${loose ? '' : again()}${s.pic && PICS[s.pic] ? ctx.thumb([s.pic, PICS[s.pic]]) : ''}${q ? `<figure class="say" id="squote"><blockquote>“${esc(q.q)}”</blockquote><figcaption><b>${esc(q.by)}</b>${[q.who, q.d].filter(Boolean).map(v => ', ' + esc(v)).join('')}</figcaption></figure>` : ''}${s.route && s.guess ? '<p class="note">The dashed route is a best guess.</p>' : ''}${links(s.s)}`;
     $('sback').disabled = !at; $('snext').textContent = at === n - 1 ? 'Finish' : 'Next'; mark();
   }
   $('stext').scrollTop = 0; keys();
 }
+// Under the text of an acted stop: whose eyes to see it through, and the scene once more.
+const again = () => base().scene && (ctx.land()?.on || !flat && !go.no3) ? `<button class="redo${loose ? ' back' : ''}" data-redo="1">${loose ? 'Back to the scene' : 'Watch the scene again'}</button>` : '';
+const strip = () => { const s = base(); if (!s.eyes) return ''; const b = (i, n) => `<button data-eye="${i}" aria-pressed="${i === eye}">${esc(n)}</button>`; return `<div class="eyes">${s.eyes ? `<div class="date">The same moment, told by</div>${b(-1, s.eye || 'The story')}${s.eyes.map((e, i) => b(i, e.name)).join('')}` : ''}</div>`; };
 function keys() {
   const show = auto || paused;
   $('sread').hidden = !window.speechSynthesis || show; $('sread').disabled = broken; $('sread').textContent = broken ? 'No reading voice' : reading && !auto ? 'Stop reading' : 'Read this stop aloud'; $('sread').setAttribute('aria-pressed', !!reading && !auto);
@@ -54,9 +60,22 @@ function mark() {
   if (auto && t0) { const box = $('stext'), room = box.scrollHeight - box.clientHeight, to = room * Math.min(1, Math.max(0, (spent + (performance.now() - t0) / 1000) / told(stop()) * 1.3 - .25)); if (room > 4 && to > box.scrollTop + 2) box.scrollTo({top: to, behavior: calm ? 'auto' : 'smooth'}); }
 }
 
+// ---- the acted scene ---- Which second of the scene the telling has reached. Read aloud, it goes by the sentence being read; otherwise by how long the text would take to read.
+const cues = s => s.scene.at ||= (() => { const P = parts(s), l = s.scene.cues.map(([w_, t]) => { const w = w_.replace(/\b(Gen|Col|Lt|Capt|Sgt|Maj)\. /g, (m, k) => FULL[k] + ' '); let i = w === '' ? 0 : w === 'q' ? P.length - 1 : P.findIndex(p => p[0].includes(w)); if (i < 0) { console.warn('scene cue not in the text:', w); i = 0; } return [i, t]; }); return l; })();
+const gone = () => auto && t0 ? spent + (performance.now() - t0) / 1000 : paused || auto ? spent : seen + (performance.now() - seenAt) / 1000;
+function cue() {
+  if (!on || !story || list || ended || landed !== me) return null; const s = stop(); if (!s.scene) return null; const C = cues(s), P = parts(s); let p = 0;
+  if (reading) p = piece; else if (auto && piece >= P.length) p = P.length; else { let v = gone(); while (p < P.length && v > long(P[p])) v -= long(P[p++]); }
+  let i = 0; while (i < C.length - 1 && C[i + 1][0] <= p) i++; const wait_ = auto && !t0 && !reading, c = {id: s.scene.id, cam: s.scene.cam, key: me + '.' + eye + '.' + kick, fresh, lo: C[i][1], hi: wait_ ? C[i][1] + .01 : C[i + 1]?.[1] ?? s.scene.to, run: !paused}; return c;
+}
+const acted = () => { const a = ctx.land()?.on && ctx.land().acted, s = on && story && stop(); return a && a.on && s && s.scene && a.t < s.scene.to - .5; };
+function regard(i) { // somebody else's account of the same moment, or the same again
+  const was = auto, held = paused, voice = reading; quiet(); eye = i; kick++; fresh = true; loose = false; piece = 0; spent = seen = 0; t0 = 0; seenAt = performance.now(); paused = false; paint(); if (was || held) play(); else if (!mute && !broken && window.speechSynthesis) read(); $('stext').querySelector(`[data-eye="${i}"]`)?.focus({preventScroll: true});
+}
+
 // ---- reading aloud ----
 // Stops whatever is read or played.
-function quiet() { auto = false; run++; clearTimeout(timer); clearInterval(poll); clearInterval(clock); ctx.land()?.drift?.(0); const r = reading; reading = null; if (r) { r.off = null; ctx.hush(); } ctx.still?.(); keys(); } // still(): nothing recorded may play on into the next stop
+function quiet() { if (reading && !auto && story) { seen = told(stop()) - told(stop(), Math.min(piece, parts(stop()).length)); seenAt = performance.now(); } auto = false; run++; clearTimeout(timer); clearInterval(poll); clearInterval(clock); ctx.land()?.drift?.(0); const r = reading; reading = null; if (r) { r.off = null; ctx.hush(); } ctx.still?.(); keys(); } // still(): nothing recorded may play on into the next stop
 // Pauses a story that plays by itself: the voice stops, the troops and the camera stand still, and Resume takes up at the same sentence.
 function rest() {
   if (!auto) return quiet(); const p = piece; if (t0) spent += (performance.now() - t0) / 1000; t0 = 0; quiet(); paused = true; piece = p;
@@ -67,7 +86,7 @@ function read(done, from = 0) {
   const s = stop(), r = reading = {off: rest}, todo = parts(s).slice(from); piece = from;
   ctx.speak(r); keys();
   const next = () => {
-    if (reading !== r) return; const p = todo.shift(); clearTimeout(timer); if (!p) { reading = null; r.off = null; ctx.hush(); keys(); return done?.(); }
+    if (reading !== r) return; const p = todo.shift(); clearTimeout(timer); if (!p) { reading = null; r.off = null; seen = 1e4; seenAt = performance.now(); ctx.hush(); keys(); return done?.(); }
     if (p[1].quote) see($('squote'));
     const u = ctx.utter(...p); let begun = false, over = false; r.u = u; // kept, or the browser may forget it and never say it is done
     const end = () => { if (over) return; over = true; piece++; next(); }, none = () => { if (over || reading !== r) return; over = true; broken = true; reading = null; r.off = null; ctx.hush(); keys(); if (auto) wait(done); };
@@ -90,9 +109,9 @@ function play(from = 0) {
     if (at + 1 < story.stops.length) go(at + 1); else { quiet(); ended = true; paint(); $('stext').querySelector('h2').focus({preventScroll: true}); }
   };
   // The troops get a little time to finish their move, then comes a short breath.
-  const done = () => { const since = performance.now(); clearInterval(poll); poll = setInterval(() => { if (!fine()) return clearInterval(poll); const b = ctx.bt(); if (s.battle && b && b.k < 1 && performance.now() - since < 8000) return; clearInterval(poll); timer = setTimeout(() => fine() && on2(), 1800); }, 200); };
+  const done = () => { const since = performance.now(); clearInterval(poll); poll = setInterval(() => { if (!fine()) return clearInterval(poll); const b = ctx.bt(); if (s.battle && b && b.k < 1 && performance.now() - since < 8000 || acted() && performance.now() - since < 20000) return; clearInterval(poll); timer = setTimeout(() => fine() && on2(), 1800); }, 200); };
   const start = () => {
-    t0 = performance.now(); const l = ctx.land(), b = ctx.bt(); if (l?.on) { fit(s); l.drift?.(s.battle ? .0055 : l.mode === 'ground' && s.view?.stand != null ? .005 : .009); }
+    t0 = performance.now(); const l = ctx.land(), b = ctx.bt(); if (l?.on && !s.scene) { fit(s); l.drift?.(s.battle ? .0055 : l.mode === 'ground' && s.view?.stand != null ? .005 : .009); }
     if (s.battle && b) b.hold = undefined;
     if (mute || broken || !window.speechSynthesis) wait(done); else read(done, from);
   };
@@ -147,16 +166,16 @@ function onMap(s) {
 // ---- moving from stop to stop ----
 // A story that is playing goes on playing from the new stop, and a paused one stays paused there.
 async function go(i) {
-  const was = auto, held = paused; quiet(); paused = held; ended = false; piece = 0; spent = 0; t0 = 0;
+  const was = auto, held = paused; quiet(); eye = -1; fresh = false; loose = false; seen = 0; paused = held; ended = false; piece = 0; spent = 0; t0 = 0;
   const my = ++me, land = ctx.land(); if (put3 && !land?.on) flat = true; else if (land?.on) flat = false; // a 3D view the person closed stays closed until they open it
   put3 = false; at = i; list = false; const s = stop(), v = s.view || {}; ctx.stop(); ctx.closeTip(); ctx.unpicture(); paint();
-  if (s.battle) ctx.battle(...s.battle, was || held ? {hold: true, over: told(s) * 550} : null); else { ctx.date(ctx.num(s.day)); ctx.hot(s.show || ctx.PLACES.filter(p => map.distance(p.at, s.at) < 130).map(p => p.id)); }
+  if (s.battle) ctx.battle(...s.battle, s.scene ? {still: true} : was || held ? {hold: true, over: told(s) * 550} : null); else { ctx.date(ctx.num(s.day)); ctx.hot(s.show || ctx.PLACES.filter(p => map.distance(p.at, s.at) < 130).map(p => p.id)); }
   draw(s); if (was) play();
   if (!v.map && !flat && !go.no3) {
     const up = await ctx.three(true); if (my !== me) return late(); if (!up) go.no3 = true;
   } else if (ctx.land()?.on) { await ctx.three(false); if (my !== me) return; }
-  if (ctx.land()?.on) { put3 = true; ctx.land().visit(s.at, v, s.hour); } else onMap(s);
-  landed = my; landedAt = performance.now();
+  if (ctx.land()?.on) { put3 = true; if (s.scene) ctx.land().lit(s.hour); else ctx.land().visit(s.at, v, s.hour); } else onMap(s);
+  landed = my; landedAt = seenAt = performance.now();
 }
 // A 3D view that finished loading after the person had moved on.
 function late() { if (on ? stop()?.view?.map : saved3 === false) ctx.three(false); }
@@ -182,18 +201,20 @@ function quit() {
   const c = map.getCenter(), z = Math.max(11, map.getZoom()); if (!inB(c)) map.setView(o.page.c, o.page.z, {animate: false}); else if (z !== map.getZoom()) map.setView(c, z, {animate: false}); bounds();
 }
 // Pause and resume, by the button or the space bar.
-const toggle = () => { if (auto) rest(); else if (paused) play(piece); else if (stop().battle) { auto = true; go(at); } else play(); }; // a battle stop starts its step again, so that the troops move while it is read
+const toggle = () => { if (auto) rest(); else if (paused) play(piece); else if (stop().battle && eye < 0) { auto = true; go(at); } else play(); }; // a battle stop starts its step again, so that the troops move while it is read
 
 el.onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.story) begin(stories()[b.dataset.story]); else if (b.dataset.play) begin(stories()[b.dataset.play], true);
   else if (b.dataset.x === 'leave') leave(); else if (b.dataset.x === 'close') shut();
+  else if (b.dataset.eye) regard(+b.dataset.eye); else if (b.dataset.redo) { if (loose) { kick++; fresh = false; loose = false; redo(); } else regard(eye); }
   else if (b.dataset.pic) ctx.showPic(b.dataset.pic);
   else if (b.id === 'sback') go(at - 1); else if (b.id === 'snext') forward();
   else if (b.id === 'sread') { const was = reading && !auto; quiet(); if (!was) read(); }
   else if (b.id === 'splay') toggle();
   else if (b.id === 'svoice') { mute = !mute; if (auto) { const p = piece; if (t0) spent += (performance.now() - t0) / 1000; play(p); } else keys(); }
 };
+const redo = () => { const o = $('stext'); o.querySelector('.redo')?.remove(); o.querySelector(loose ? 'h2' : 'p')?.insertAdjacentHTML('afterend', again()); }; // the way back stands at the top, where it is seen at once
 const forward = () => { if (at + 1 < story.stops.length) return go(at + 1); quiet(); paused = false; ended = true; paint(); $('stext').querySelector('h2').focus({preventScroll: true}); };
 const shut = () => { if (story) { list = false; paint(); } else { on = list = false; paint(); btn.focus({preventScroll: true}); } };
 btn.onclick = () => { if (on && list) return shut(); rest(); ctx.stop(); ctx.hush(); on = list = true; paint(); $('stext').querySelector('h2').focus({preventScroll: true}); };
@@ -210,5 +231,5 @@ addEventListener('keydown', e => {
 // A button inside the panel that has the focus must not also be pressed by the space bar that paused the story.
 addEventListener('keyup', e => { if (e.key === ' ' && mine(e) && el.contains(e.target)) e.preventDefault(); }, true);
 btn.hidden = $('showgo').hidden = !stories().length;
-return {get on() { return on && !!story; }, quit, get at() { return at; }, get reading() { return !!reading; }, get auto() { return auto; }, get paused() { return paused; }, get ended() { return ended; }};
+return {get on() { return on && !!story; }, quit, get at() { return at; }, get reading() { return !!reading; }, get auto() { return auto; }, get paused() { return paused; }, get ended() { return ended; }, get cue() { return cue(); }, get eye() { return eye; }, get piece() { return piece; }, letgo() { if (on && story && !list && !ended && landed === me && stop().scene) { loose = true; redo(); } }};
 }

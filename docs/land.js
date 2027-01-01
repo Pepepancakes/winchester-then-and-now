@@ -196,7 +196,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=0cfdf2fb9a').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=c9f2959560').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash, rows}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -411,6 +411,8 @@ const CLOSE = {u: crowd(soldier(...NEAR_U, '#25365e', '#2b2723', 3, .82, .3), 70
 const poleG = new T.CylinderGeometry(.018, .02, 1.22, 5), wideG = new T.PlaneGeometry(1, .62, 14, 2), squareG = new T.PlaneGeometry(.74, .74, 12, 2); poleG.translate(0, .61, 0); wideG.translate(.5, -.31, 0); squareG.translate(.37, -.37, 0);
 const wave = {value: 0}, FLAG = {}, RED = '#b3202c', NAVY = '#22356b', CREAM = '#efe9da', GOLD = '#d2a544';
 const DYE = {
+  white(g, w, h) { g.fillStyle = '#e9e5da'; g.fillRect(0, 0, w, h); },
+  green(g, w, h) { g.fillStyle = '#2f7d4a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#a98f45'; g.lineWidth = h * .03; g.strokeRect(0, 0, w, h); },
   star(g, x, y, r, c = CREAM) { g.fillStyle = c; g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? r * .4 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); },
   stripes(g, w, h) { for (let i = 0; i < 13; i++) { g.fillStyle = i % 2 ? CREAM : RED; g.fillRect(0, i * h / 13, w, h / 13 + 1); } g.fillStyle = NAVY; g.fillRect(0, 0, w * .42, h * 7 / 13); },
   union(g, w, h, n) { this.stripes(g, w, h); const rows = n === 34 ? [7, 7, 6, 7, 7] : [7, 7, 7, 7, 7]; rows.forEach((k, j) => { for (let i = 0; i < k; i++) this.star(g, w * .42 * (i + .5 + (7 - k) / 2) / 7, h * 7 / 13 * (j + .5) / 5, h * .037); }); },
@@ -454,7 +456,7 @@ const PLAIN = {33: [4, 0], 34: [4, 0], 35: [4, 0], 36: [4, 0], 37: [4, 0], 38: [
 function place1(k, x, y, z, q, s, pose = 0, phase = 0, chance = 0, how = 1) {
   const dx = x - cam.position.x, dy = y - cam.position.y, dz = z - cam.position.z; const deep = dx * eye.x + dy * eye.y + dz * eye.z; if (deep < -5 * s || Math.abs(dx * side3.x + dy * side3.y + dz * side3.z) > Math.max(0, deep) * wideTan + 5 * s) return;
   if (seenBy) seenBy.push(k, x, z, s, pose, phase); if (seenAll) seenAll.push([k, x, z, s, pose, phase, how, 2 * Math.atan2(q.y, q.w), chance, EX.w ? EX.to : null, EX.w, EX.yaw, EX.lean, y, who]);
-  if (look && look.man(k, x, y, z, q, s, pose, phase, chance, how, EX)) return; if (pose >= 33) [pose, how] = PLAIN[pose] || [0, 1];
+  if (look && look.man(k, x, y, z, q, s, pose, phase, chance, how, EX)) return; if (!TROOPS[k]) k = 'p'; if (pose >= 33) [pose, how] = PLAIN[pose] || [0, 1];
   // Classic knows fewer movements: a new one is shown by the nearest old one (a fall as the old tipping over, a man sitting as one crouched, a horse down as one laid on its side).
   if (pose === 17) { pose = 1; how = .22; }
   if (pose >= 20) { if (pose <= 28 || pose === 31) { const a = pose === 31 ? 1 : phase; q = tq2.copy(q).multiply(tip.setFromAxisAngle(XV, (pose === 31 || !ONBACK[pose - 20] ? -1 : 1) * 1.5 * a * a)); y += s * .13 * a; how = a; phase = chance; pose = 12; } else if (pose <= 30) { pose = 13; how = 1; } else pose = 10; }
@@ -792,10 +794,10 @@ function troops(dt, now) {
   // In slow motion the clock counts life seconds: as many as the step stands for, and after it real seconds.
   const pl_ = bt?.plan, dur = !bt ? 0 : LX ? pl_.life : (pl_?.dur || 6000) / 1000, idle = idleFix ?? (now - idle0) / 1000, tb = calm && !LX || !bt ? 0 : LX ? Life.T0(bt.i, kk < 1 ? kk * dur : dur + idle) : bt.i * 97 + kk * dur + (kk < 1 ? 0 : idle), cont = bt && lastStep && lastStep.b === bt.b && lastStep.i === bt.i - 1 && lastStep.k >= 1 && lastStep.lx === LX && kk < .2, dtc = tb - tbLast, jump = turned || dtc < 0 || dtc > .6 * Math.max(1, LX), T0 = tb; tbLast = tb; fresh = jump ? 0 : dtc; const snap = jump && !cont; /* going on to the next step, the men turn and change their pose from what they were at; they do not start afresh */ if (!bt || !lastStep || lastStep.b !== bt.b || lastStep.i !== bt.i || lastStep.k !== kk || lastStep.lx !== LX) lastStep = bt ? {b: bt.b, i: bt.i, k: kk, lx: LX} : null; if (bt && kk >= 1) lastStep.k = 1; owed = Math.min(6, owed + dt * 30);
   const tnow = !bt ? 0 : kk < 1 ? kk * dur : dur + (calm ? 1e3 : idle); TNOW = tnow; // seconds since the step began on the battle clock: the fallen are counted by it
-  for (const id in units) if (!bt || units[id].e !== bt.e || !(id in bt.now)) drop(id);
+  for (const id in units) if (!bt || units[id].e !== bt.e || !(id in bt.now) || acted && acted.hides(id)) drop(id);
   if (bt) {
     acts.K.dur = dur; { const w = acts.breeze(bt.e.id), g = gfxNow(), W_ = look?._.LU.lkWind.value; acts.K.gq = g === 'high' ? 0 : g === 'medium' ? 1 : 2; /* grass and clouds lean with the same breeze */ if (W_) W_.set(w[0] / w[2], w[1] / w[2], .55 + .3 * w[2], 0); } wetG = light.rain > .05; BT = bt; if (!calm) wave.value = LX ? tb / LX : tb;
-    const list = Object.entries(bt.now).map(([id, p], n) => ({n, id, p, side: bt.b.units[id][0], cav: bt.b.units[id][2] === 1, guns: bt.b.units[id][2] === 2 && bt.b.units[id][3], x: X(p[1]), z: Z(p[0])}));
+    const list = Object.entries(bt.now).filter(([id]) => !(acted && acted.hides(id))).map(([id, p], n) => ({n, id, p, side: bt.b.units[id][0], cav: bt.b.units[id][2] === 1, guns: bt.b.units[id][2] === 2 && bt.b.units[id][3], x: X(p[1]), z: Z(p[0])}));
     const down = bt.plan && window.Moves?.ready ? (LX ? fallenLife : fallen)(bt, bt.plan, bt.i) : null, MV = window.Moves;
     // Who fires at whom: one rule (fire.js) for the smoke, the flashes, the poses, the rounds and the fallen. A unit with no proper target is silent.
     const sol = Fire.solve(Fire.from(bt.now, bt.st, bt.b.units)), byId = Object.fromEntries(list.map(o => [o.id, o])); for (const o of list) o.r = sol[o.id]; listNow = list;
@@ -959,6 +961,7 @@ if (gaps) { CL.fill(0, 0, per * 2); CV.fill(0, 0, per * 2); if (shut) { const mi
   if (bt) { const lists = bodies(bt, tnow, T0); if (lists && !calm) acts.litter(bt, lists, tnow); }
   // September 1864: the prisoners in the courthouse yard, and their guards.
   if (era && ctx.then() && penned(bt)) { const g = 1 + (ve - 1) * .5, [ox, oz] = era.held.guards[0]; if (Math.hypot(ox - cam.position.x, oz - cam.position.z, cam.position.y - Y(ox, oz)) < 1600) for (const [k, l] of [['p', era.held.prisoners], ['u', era.held.guards]]) l.forEach(([x, z, a], i) => place1(k, x, Y(x, z) + (k === 'u' ? .12 : 0), z, q4.setFromAxisAngle(UPV, a), g * (.94 + HT[i + 9] * .12), 0, 0, HT[i + 3], 0)); }
+  if (acted && acted.on) acted.draw();
   for (const [set, pre] of [[TROOPS, ''], [CLOSE, 'near ']]) for (const k in set) { const m = set[k]; m.count = n[pre + k] || 0; if (m.count) { m.instanceMatrix.needsUpdate = true; if (m.act) m.act.needsUpdate = true; } }
 }
 // A battery: guns in a row with their crews, and behind them the limbers with six-horse teams. On the move each gun is hooked to its limber and the team pulls.
@@ -1040,17 +1043,18 @@ function hidden(x, y, z) { // does a hill stand between the camera and this poin
 let labelT = 0;
 function labels(force, now) {
   if (!force && now - labelT < 60) return; labelT = now;
-  const bt = ctx.bt(), mv = bt ? bt.b.ph[bt.i].m : {}, used = [], gnd = mode === 'ground', list = [];
+  const bt = ctx.bt(), mv = bt ? bt.b.ph[bt.i].m : {}, used = [], gnd = mode === 'ground', list = [], near_ = !!(acted && acted.held) && dist < 45; // near_: close to the people of a scene, whose faces the names of far places would cover
   const add = (el, x, y, z, pri, show, o = {}) => list.push({el, x, y, z, pri, show, ...o});
-  for (const id in units) { const u = units[id]; add(u.el, u.x, u.top, u.z, id in mv ? 0 : 1, true, {must: id in mv, check: gnd}); }
-  for (const s of spots) { const v = ctx.visible(s.p), d = Math.hypot(s.x - cam.position.x, s.z - cam.position.z, cam.position.y - Y(s.x, s.z)), hot = ctx.hot(s.p); add(s.el, s.x, Y(s.x, s.z) + (gnd ? 8 : 5), s.z, hot ? 2 : 4, v && (hot || d < (s.p.z < 13 ? 14000 : s.p.z < 15 ? 7000 : 3200)), {check: gnd, dot: 1}); }
+  for (const id in units) { const u = units[id]; add(u.el, u.x, u.top, u.z, id in mv ? 0 : 1, !(acted && acted.held) || Math.hypot(u.x - cam.position.x, u.z - cam.position.z) < (near_ ? 200 : 900), {must: id in mv, check: gnd}); }
+  for (const s of spots) { const v = ctx.visible(s.p), d = Math.hypot(s.x - cam.position.x, s.z - cam.position.z, cam.position.y - Y(s.x, s.z)), hot = ctx.hot(s.p); add(s.el, s.x, Y(s.x, s.z) + (gnd ? 8 : 5), s.z, hot ? 2 : 4, v && (hot && !near_ || d < (near_ ? 150 : s.p.z < 13 ? 14000 : s.p.z < 15 ? 7000 : 3200)), {check: gnd, dot: 1}); }
   for (const s of shots) add(s.el, s.x, Y(s.x, s.z) + 5, s.z, 3, ctx.pics(), {check: gnd, dot: 1});
+  if (acted && acted.on) acted.labels(add);
   const pin = ctx.pin(); you.el.textContent = pin ? pin.n : ''; if (pin) { you.x = X(pin.at[1]); you.z = Z(pin.at[0]); add(you.el, you.x, Y(you.x, you.z) + 6, you.z, -1, !(gnd && Math.hypot(you.x - cam.position.x, you.z - cam.position.z) < 80), {must: true, check: gnd}); } else you.el.hidden = true;
   add(town.el, town.x, Y(town.x, town.z) + (gnd ? 30 : 60), town.z, 2.5, !gnd || Math.hypot(town.x - cam.position.x, town.z - cam.position.z) > 900, {});
-  for (const h of HILLS) add(h.el, h.x, Y(h.x, h.z) + 60, h.z, 5, true, {sky: 1});
+  for (const h of HILLS) add(h.el, h.x, Y(h.x, h.z) + 60, h.z, 5, !near_, {sky: 1});
   if (era) { const past_ = ctx.then(), c = cam.position;
     for (const m of era.marks) { const d = Math.hypot(m.x - c.x, m.z - c.z, c.y - Y(m.x, m.z)); add(m.el, m.x, Y(m.x, m.z) + m.h * (1 + (ve - 1) * .5) + 2, m.z, 4.2, past_ && !(m.twin && ctx.visible(m.twin.p)) && d < (gnd ? 500 : 2200), {check: gnd}); }
-    for (const m of era.farms) { const d = Math.hypot(m.x - c.x, m.z - c.z, c.y - Y(m.x, m.z)); add(m.el, m.x, Y(m.x, m.z) + 14, m.z, 6, past_ && d < (gnd ? 900 : 3000), {check: gnd}); } }
+    for (const m of era.farms) { const d = Math.hypot(m.x - c.x, m.z - c.z, c.y - Y(m.x, m.z)); add(m.el, m.x, Y(m.x, m.z) + 14, m.z, 6, past_ && !near_ && d < (gnd ? 900 : 3000), {check: gnd}); } }
   list.sort((a, b) => a.pri - b.pri);
   for (const l of list) {
     let q = l.show && screen(l.x, l.y, l.z); if (q && (q.x < -60 || q.x > W + 60 || q.y < 0 || q.y > Hh)) q = null;
@@ -1067,6 +1071,17 @@ function labels(force, now) {
   const a = ((yawView / RAD) % 360 + 360) % 360; needle.style.transform = `rotate(${-a}deg)`; if (gnd) say.textContent = `Looking ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(a / 45) % 8]}`;
 }
 
+// ---- the acted scenes of the stories ---- (scene.js) The camera flies to the scene, then stays with its people until the user's hand takes over.
+let acted = null, staging = false, fly_ = null, rise_ = 0;
+function stage_(dt, now) {
+  const c = ctx.cue?.(); if (!c && !(acted && acted.on)) return; if (!window.Scenes) return;
+  acted ||= window.Scenes({T, scene, cam, X, Z, H, Y, RAD, clamp, mix, sm01, short, hash, HT, UPV, EX, plain, place1, cloud, heard, bunting, poleG, poleM, squareG, wideG, figure, cloth, tagEl, COL: ctx.COL, calm, FALLT, dissolve, era: () => era});
+  const was = acted.held, v = acted.tick(dt, now, c); dirty = true; if (!acted.on) { fly_ = null; return; } if (!v) { fly_ = null; return; }
+  if (!was || !fly_ || fly_.key !== c.key) { const gone = mode === 'ground', far_ = gone ? 1e3 : Math.hypot(v.x - aim.x, v.z - aim.z); if (fly_ && was && far_ < 300) fly_ = {key: c.key, t0: now, ms: 2200, x: aim.x, z: aim.z, d: dist, yaw: yawView, p: pitch, v: ve}; else { staging = true; if (gone) { aim.x = me.x + Math.sin(yawView) * 60; aim.z = me.z - Math.cos(yawView) * 60; dist = 70; pitch = 12 * RAD; mode = 'air'; cam.fov = 45; } follow = null; fly_ = {key: c.key, t0: now, ms: clamp(1800 + far_ * .5, 2000, 3800), x: aim.x, z: aim.z, d: dist, yaw: yawView, p: pitch, v: ve}; staging = false; ui(); } glide = null; }
+  const f = fly_, k = calm ? 1 : ease(clamp((now - f.t0) / f.ms, 0, 1)), hop = Math.min(1.2, Math.hypot(v.x - f.x, v.z - f.z) / Math.max(f.d, v.d) * .25) * Math.sin(Math.PI * k);
+  aim.x = mix(f.x, v.x, k); aim.z = mix(f.z, v.z, k); dist = Math.exp(mix(Math.log(f.d), Math.log(v.d), k)) * (1 + hop); rise_ = (v.up || 0) * k; yawView = f.yaw + short(v.yaw - f.yaw) * k; pitch = mix(f.p, v.p, k); ve = U.ve.value = mix(f.v, 1, k); touched = true;
+}
+
 // ---- camera ----
 // In the air the camera circles a point on the ground (aim). On the ground it stands at a spot and looks around.
 // Things that move or come and go by date, one per file in parts/. Each is a function of the scene's tools and may return {tick(dt, now, state)}. A part that must keep moving calls wake() each tick.
@@ -1075,9 +1090,9 @@ let mode = 'air', W = 1, Hh = 1, yawView = 0, pitch = 40 * RAD, dist = 6000, dir
 const aim = {x: 0, z: 0}, me = {x: 0, z: 0, up: 0}, free = () => ctx.free();
 function place() {
   if (mode === 'air') {
-    const y = H(aim.x, aim.z) * ve, c = Math.cos(pitch) * dist; cam.position.set(aim.x - Math.sin(yawView) * c, y + Math.sin(pitch) * dist, aim.z + Math.cos(yawView) * c);
+    const y = H(aim.x, aim.z) * ve + (acted?.held ? rise_ : 0), c = Math.cos(pitch) * dist; cam.position.set(aim.x - Math.sin(yawView) * c, y + Math.sin(pitch) * dist, aim.z + Math.cos(yawView) * c);
     // close in, the camera may come down to a man's height, but over the roofs in town
-    cam.position.y = Math.max(cam.position.y, H(cam.position.x, cam.position.z) * ve + (dist >= 120 ? 25 : Math.max(1.6 + dist * .195, era && ctx.then() && era.clearOf(cam.position.x, cam.position.z)[0] !== cam.position.x ? 13 : 0))); cam.up.set(0, 1, 0); cam.lookAt(aim.x, y + (dist < 120 ? 1.1 * (1 - dist / 120) : 0), aim.z);
+    cam.position.y = Math.max(cam.position.y, H(cam.position.x, cam.position.z) * ve + (dist >= 120 ? 25 : Math.max(acted && acted.held ? 1.5 : 1.6 + dist * .195, era && ctx.then() && era.clearOf(cam.position.x, cam.position.z)[0] !== cam.position.x ? 13 : 0))); cam.up.set(0, 1, 0); cam.lookAt(aim.x, y + (dist < 120 ? 1.1 * (1 - dist / 120) : 0), aim.z);
   } else { cam.position.set(me.x, H(me.x, me.z) * ve + 2.6 + me.up, me.z); cam.rotation.set(pitch, -yawView, 0, 'YXZ'); }
   const v = free(), near_ = mode === 'air' ? dist < 120 ? Math.max(.4, dist * .042) : Math.max(5, dist * .02) : .4; if (cam.near !== near_) cam.near = near_;
   cam.setViewOffset(W, Hh, -(v.l - v.r) / 2, -(v.t - v.b) / 2, W, Hh); cam.updateMatrixWorld();
@@ -1155,7 +1170,7 @@ function watch(id, pin) {
 // How much is going on at a unit, less what it costs to go there: the view does not fly from one end of the field to the other for it.
 const farOff = d => d / 1400 + Math.max(0, d - 3500) / 400, heatOf = (id, u) => u.x == null ? -9 : u.heat - (terr && terr.wood(u.x, u.z) > .5 ? 2.5 : 0) - farOff(Math.hypot(u.x - aim.x, u.z - aim.z));
 function hottest(not) { let best = null, bh = -8; for (const id in units) { if (id === not) continue; const h = heatOf(id, units[id]); if (h > bh) { bh = h; best = id; } } return best; }
-function unfollow() { fz = 1; if (!follow) return; follow = null; ui(); }
+function unfollow() { fz = 1; if (acted && !staging) { if (acted.letgo()) ctx.letgo?.(); } if (!follow) return; follow = null; ui(); }
 function nextUnit() { // another unit that is engaged: the next one down the list by how much is going on
   const l = Object.keys(units).filter(id => units[id].x != null).sort((a, b) => heatOf(b, units[b]) - heatOf(a, units[a])), hot = l.filter(id => units[id].heat >= 1.5), from = hot.length > 1 ? hot : l, i = from.indexOf(follow?.id); if (from.length) watch(from[(i + 1) % from.length], true);
 }
@@ -1270,12 +1285,12 @@ function setGfx(want, quiet) {
   let level = want; if (want === 'auto') { level = kept('gfx-auto'); if (!GFX[level]) level = software() ? (kept('gfx-auto', 'classic'), gfx.why = 'no graphics card', 'classic') : 'probe'; }
   return (level === 'classic' ? newLook(false) : newLook(true, level)).then(v => { gfxTell(); return v; });
 }
-const lookKit = () => ({T, gl, scene, cam, canvas, box, look3, U, MIST, sky, rain, sunL, ambL, smoke, tufts, TROOPS, CLOSE, units, H, Y, X, Z, RAD, clamp, mix, hash, HT, GROUND: FRAG, calm, ctx, wake: () => { dirty = true; }, tell: gfxTell, probed, get era() { return era; }, get terr() { return terr; }, get mode() { return mode; }, get dist() { return dist; }, get aim() { return aim; }, get ve() { return ve; }, get light() { return light; }, get month() { return goal.m; }, get clock() { return tbLast; }, get life() { return LX; }, get teamTrot() { return teamTrot; }, get ratio() { return ratio; }, get W() { return W; }, get H2() { return Hh; }});
+const lookKit = () => ({T, gl, scene, cam, canvas, box, look3, U, MIST, sky, rain, sunL, ambL, smoke, tufts, TROOPS, CLOSE, units, H, Y, X, Z, RAD, clamp, mix, hash, HT, GROUND: FRAG, calm, ctx, wake: () => { dirty = true; }, tell: gfxTell, probed, get era() { return era; }, get terr() { return terr; }, get mode() { return mode; }, get dist() { return dist; }, get aim() { return aim; }, get ve() { return ve; }, get light() { return light; }, get month() { return goal.m; }, get clock() { return acted && acted.drawing ? acted.clock : tbLast; }, get life() { return acted && acted.drawing ? 1 : LX; }, get teamTrot() { return acted && acted.drawing ? false : teamTrot; }, get ratio() { return ratio; }, get W() { return W; }, get H2() { return Hh; }});
 let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=0cfdf2fb9a'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=c9f2959560'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
@@ -1302,21 +1317,21 @@ function size() { W = stage.clientWidth; Hh = stage.clientHeight; gl.setPixelRat
 let last = 0, slow = 0, raf = 0, frames = 0, drift_ = 0;
 function draw(now) {
   raf = on ? requestAnimationFrame(draw) : 0; const real = now - last, dt = Math.min(.1, real / 1000); last = now; keys(dt);
-  chase(dt, now);
+  chase(dt, now); stage_(Math.min(.4, real / 1000), now);
   if (glide) { const g = glide, k = clamp((now - g.t0) / g.ms, 0, 1); g.f(ease(k)); dirty = true; if (k === 1 && glide === g) { glide = null; g.then?.(); } }
   else if (drift_ && !pts.size && !held.size) { yawView += drift_ * dt; dirty = true; } // a story being played turns the view slowly
-  const run = ctx.bt(), ticking = run && run.hour != null && run.k < 1; if (ticking || run && run.hour != null && run.i === draw.i) { goal.h = run.hour; const w = wxAt(goal.d, goal.h); goal.fog = w.fog; goal.cloud = w.cloud; goal.rain = w.rain; } // the battle clock moves the sun; in steps of a few minutes, so the ground is not relit every frame
+  const run = ctx.bt(), ticking = run && run.hour != null && run.k < 1; if (ticking || run && run.hour != null && run.i === draw.i) { goal.h = run.hour; const w = wxAt(goal.d, goal.h); goal.fog = w.fog; goal.cloud = w.cloud; goal.rain = w.rain; } if (run && acted?.on && acted.hour != null) goal.h = acted.hour; // the battle clock moves the sun; in steps of a few minutes, so the ground is not relit every frame
   if (Math.abs(light.h - goal.h) > (ticking ? .06 : .01) || Math.abs(light.fog - goal.fog) + Math.abs(light.cloud - goal.cloud) + Math.abs(light.rain - goal.rain) > .005 || light.d !== goal.d || (light.fog > .01 && wasMode !== mode)) { const k = calm || ticking || light.d !== goal.d ? 1 : Math.min(1, dt * 1.6); light.h += (goal.h - light.h) * k; light.fog += (goal.fog - light.fog) * k; light.cloud += (goal.cloud - light.cloud) * k; light.rain += (goal.rain - light.rain) * k; light.d = goal.d; setLight(); tellSky(); tuftAt = null; dirty = true; }
   if (ticking && run.life) tellSky(); // in slow motion the hour is told to the second
   if (light.fog > .01) { const p = mode === 'air' ? aim : me, y = (H(p.x, p.z) + 5) * ve; MIST[1] = MIST[3] && !calm ? MIST[1] + (y - MIST[1]) * Math.min(1, dt * 1.2) : y; MIST[3] = 1; } else MIST[3] = 0;
   if (rain.visible && !calm) { RAIN.t.value = now / 1000 % 1000; dirty = true; }
   const bt = ctx.bt(); if (!dirty && !(look && look.live()) && !(bt && !calm) && !marching && !(bt && bt.i !== draw.i) && !Object.keys(units).length === !bt) return;
   draw.i = bt?.i; const was = dirty; dirty = false; wave.value = calm ? 0 : now / 1000;
-  place(); lod(); paintSpot(); crispen(); if (look) look.begin(dt, now); troops(dt, now); smokes(); plant(); if (era?.group.visible) era.update(cam, mode, Object.values(units), goal.m, light.night, cam.position.y - H(cam.position.x, cam.position.z) * ve); for (const p of live) p.tick?.(dt, now, {mode, ve, light, units: Object.values(units), then: ctx.then(), date: ctx.date().slice(0, 10), bt, calm}); look ? look.render(dt, now) : gl.render(scene, cam); labels(was, now); if (was || marching) ctx.moved(); frames++;
+  place(); lod(); paintSpot(); crispen(); if (look) look.begin(dt, now); troops(dt, now); smokes(); plant(); if (era?.group.visible) era.update(cam, mode, Object.values(units), goal.m, light.night, cam.position.y - H(cam.position.x, cam.position.z) * ve); for (const p of live) p.tick?.(dt, now, {mode, ve, light, units: Object.values(units), then: ctx.then(), date: ctx.date().slice(0, 10), bt, calm, acted: !!(acted && acted.on)}); look ? look.render(dt, now) : gl.render(scene, cam); labels(was, now); if (was || marching) ctx.moved(); frames++;
   if (real > 45 && real < 500) { if (++slow > 25 && ratio > .7) { ratio = Math.max(.7, ratio * .75); slow = 0; size(); look ? look.render(0, now) : gl.render(scene, cam); } } else slow = Math.max(0, slow - 1);
 }
 function open(lat, lng, d) { follow = null; on = true; box.hidden = false; size(); ve = U.ve.value = 1.8; mode = 'air'; cam.fov = 45; pitch = 75 * RAD; yawView = 0; glide = null; placing = false; aim.x = X(lng); aim.z = Z(lat); dist = d; keep(); last = performance.now(); step([], false); Object.assign(light, {h: goal.h, fog: goal.fog, cloud: goal.cloud, rain: goal.rain, d: ''}); ui(); if (!raf) raf = requestAnimationFrame(draw); }
-function close() { on = false; box.hidden = true; cancelAnimationFrame(raf); raf = 0; held.clear(); const p = mode === 'air' ? aim : me; return {at: geo(p.x, p.z), dist: mode === 'air' ? dist : 3000}; }
+function close() { on = false; acted?.end(); fly_ = null; box.hidden = true; cancelAnimationFrame(raf); raf = 0; held.clear(); const p = mode === 'air' ? aim : me; return {at: geo(p.x, p.z), dist: mode === 'air' ? dist : 3000}; }
 addEventListener('resize', () => on && size());
 const pic = src => new Promise((y, n) => { const i = new Image(); i.onload = () => y(i); i.onerror = n; i.src = src; });
 const ready = Promise.all([pic('hills.png'), pic('ridges.png'), ctx.rows]).then(([a, b, r]) => { near = today = readGrid(a, NEAR); far = readGrid(b, FAR); rows = r; buildGround(); setLight(); return loadEra().catch(e => console.warn(e)); }).then(landscape).then(gfxStart);
@@ -1328,8 +1343,8 @@ let veil = null; function dissolve() {
 // Slow motion has gone to a moment when unit id does something (app.js): from the air the camera goes to it and follows it; on the ground it turns that way if it is near enough to be seen.
 // In slow motion single men can be watched, so the view comes nearer than for a whole line.
 function action(id) { if (!on || ctx.touring?.()) return; requestAnimationFrame(() => requestAnimationFrame(() => { const u = units[id]; if (!on || !u || u.x == null) return; if (mode === 'air') { watch(id); const near = ctx.bt()?.life === 1 ? .42 : ctx.bt()?.life === 5 ? .6 : 1; if (fz === 1 || fz === slowZ) fz = slowZ = near; return; } const d = Math.hypot(u.x - me.x, u.z - me.z); if (d < 2500) { const f = yawView, t = short(bearing(me.x, me.z, u.x, u.z) - f); tween(900, k => { yawView = f + t * k; }); } })); }
-return {ready, open, close, dissolve, action, visit, pose, frame, stand, step, old, focus, follow: v => v === false ? unfollow() : typeof v === 'string' ? watch(v, true) : watch(hottest()), next: nextUnit, get following() { return follow ? follow.id : null; }, get on() { return on; }, get mode() { return mode; }, get frames() { return frames; }, loud: () => performance.now() - lastShot < 4000,
-  newLook, graphics: v => v ? setGfx(v) : gfxNow(), landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide, drift: r => { drift_ = calm ? 0 : r || 0; },
+return {ready, open, close, dissolve, action, visit, lit: hour => { stopHour = typeof hour === 'number' ? hour : null; stopDay = ctx.date().slice(0, 10); aimLight(); dirty = true; }, pose, frame, stand, step, old, focus, follow: v => v === false ? unfollow() : typeof v === 'string' ? watch(v, true) : watch(hottest()), next: nextUnit, get following() { return follow ? follow.id : null; }, get on() { return on; }, get mode() { return mode; }, get frames() { return frames; }, loud: () => performance.now() - lastShot < 4000,
+  newLook, graphics: v => v ? setGfx(v) : gfxNow(), landscape, tilt: () => toAir(aim.x, aim.z, dist, yawView, 38 * RAD, 1400), refresh: () => { dirty = true; }, gliding: () => !!glide || !!(fly_ && acted?.held && performance.now() - fly_.t0 < fly_.ms * .8), get acted() { return acted; }, drift: r => { drift_ = calm ? 0 : r || 0; },
   at: (lat, lng) => { const x = X(lng), z = Z(lat); return screen(x, Y(x, z), z); }, behind: id => { const u = units[id];
     // With a battery, stand a few steps behind one gun and look along the row; with a line of men, stand well back.
     if (u?.guns) { const n = clamp(Math.floor(u.len / 4.4) + 1, 2, u.guns), w = (n % 2 ? 0 : u.len / (n - 1) / 2) + 5, c = -.6; return [geo(u.x + u.ax * w - u.fx * 8, u.z + u.az * w - u.fz * 8), Math.atan2(u.fx + u.ax * c, -(u.fz + u.az * c)) / RAD]; }
