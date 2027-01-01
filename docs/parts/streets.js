@@ -16,7 +16,7 @@ const MID = [-430, -480]; // about the middle of the old town
     lamp2: shape(s => { s.taper(6, -.3, 3, .08, .05, '#2c2b28'); s.taper(6, 3, 3.5, .1, .22, '#cfc7a8'); s.taper(6, 3.5, 3.75, .3, 0, '#3c3830'); })
   }; },
   build(kit, D) {
-    K = kit; const {H, hash, clearOf, offRoad, inPoly, put, lin, shade, low} = kit, free = (x, z, r) => [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(o => { const p = clearOf(x + o[0], z + o[1]); return p[0] === x + o[0] && p[1] === z + o[1]; });
+    K = kit; const {H, hash, clearOf, offRoad, inPoly, put, lin, shade, low} = kit, free = (x, z, r) => !kit.wet(x, z, r) && [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(o => { const p = clearOf(x + o[0], z + o[1]); return p[0] === x + o[0] && p[1] === z + o[1]; });
     W = {yards: [], walks: [], drives: [], curb: [], camps: [], flags: [], corners: []};
     // Two rounds for each street: one along its two footways, one along its two wheel tracks. Each closes by crossing over at the ends.
     const streets = D.streets.map(l => { const o = [l[0]]; for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, d] = l[i], n = Math.max(1, Math.round(Math.hypot(c - a, d - b) / 3)); for (let j = 1; j <= n; j++) o.push([a + (c - a) * j / n, b + (d - b) * j / n]); } return o; }).filter(l => l.length > 36);

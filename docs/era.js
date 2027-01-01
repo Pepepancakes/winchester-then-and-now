@@ -184,6 +184,8 @@ function bake(set, variants) { // variants: [shape, material, keep one in, size 
 
 // ---- where things stand ----
 const inPoly = (p, x, z) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[i], [d, e] = p[j]; if (b > z !== e > z && x < (d - a) * (z - b) / (e - b) + a) c = !c; } return c; };
+// Water: nothing is planted, fenced or built in a stream (parts/creek.js works out where the water is).
+const wet = PARTS.map(p => p.water?.(D, k.rows || [])).find(Boolean) || (() => false);
 const segs = []; for (const l of [...D.roads.map(r => r[1]), ...D.streets, D.lane, D.rail]) for (let i = 1; i < l.length; i++) segs.push([...l[i - 1], ...l[i]]);
 function nearest(x, z, list = segs) { let best = [1e9, 0]; for (const [a, b, c, d] of list) { const u = c - a, v = d - b, t = clamp(((x - a) * u + (z - b) * v) / (u * u + v * v || 1), 0, 1), q = Math.hypot(a + u * t - x, b + v * t - z); if (q < best[0]) best = [q, Math.atan2(v, u), a + u * t, b + v * t]; } return best; }
 const roadGrid = new Map(), SQ = 60; for (const s of segs) { const n = Math.ceil(Math.hypot(s[2] - s[0], s[3] - s[1]) / 30) + 1; for (let i = 0; i <= n; i++) { const a = Math.floor((s[0] + (s[2] - s[0]) * i / n) / SQ), b = Math.floor((s[1] + (s[3] - s[1]) * i / n) / SQ); for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) { const key = (a + p) * 10007 + b + q, l = roadGrid.get(key); l ? l.includes(s) || l.push(s) : roadGrid.set(key, [s]); } } }
@@ -213,10 +215,10 @@ D.town.forEach(([x, z, a, w, d, st, m, front], i) => {
 // Behind each town house, now and then, a kitchen, shed or stable, and a rail fence between the lots.
 const yard = (x, z, r = 0) => inPoly(D.yard, x, z) || r && [[r, 0], [-r, 0], [0, r], [0, -r]].some(o => inPoly(D.yard, x + o[0], z + o[1]));
 const at = (f, s) => { const [x, z, u, v] = D.block; return [x + u * f - v * s, z + v * f + u * s]; }, yawF = Math.atan2(D.block[3], D.block[2]);
-const lots = []; D.town.forEach(([x, z, a, w, d, , m], i) => { const real = i < D.traced; if (real && (m > 4 || w * d < 45)) return; const q = nearest(x, z, D.streets.flatMap(l => l.slice(1).map((p, j) => [...l[j], ...p]).filter(p => Math.abs(p[0] - x) < 90 && Math.abs(p[1] - z) < 90))), L = Math.hypot(x - q[2], z - q[3]) || 1, u = (x - q[2]) / L, v = (z - q[3]) / L; if (L > 60) return; const at = 17 + hash(i + .1) * 12, tx = x + u * at, tz = z + v * at; if (real && L > 15) return; if (!real && hash(i) < .5 && offRoad(tx, tz) > 14 && !yard(tx, tz, 4)) build('barn', tx, tz, a * RAD, 4 + hash(i + .2) * 3, 2.6, 3.6 + hash(i + .3) * 2, i % 5 ? COLS.barn : COLS.brick, i); if (i % 2) lots.push([[x + u * 7 + v * w * .5, z + v * 7 - u * w * .5], [x + u * 38 + v * w * .5, z + v * 38 - u * w * .5]]); });
-const TREE = ['#4d6b34', '#56733a', '#466330', '#5f773b', '#6b7a3c'], trunks = [], BARE = PARTS.map(p => p.bare).filter(Boolean), tree = (x, z, h, i, own) => { if (!own && BARE.some(f => f(x, z))) return; trunks.push(x, z); return put('tree', 500, x, z, hash(i) * 6.28, h * (.85 + hash(i + 1) * .35), h, h * (.85 + hash(i + 2) * .35), shade(TREE[Math.floor(hash(i + 3) * 5)], i + 4)); };
+const lots = []; D.town.forEach(([x, z, a, w, d, , m], i) => { const real = i < D.traced; if (real && (m > 4 || w * d < 45)) return; const q = nearest(x, z, D.streets.flatMap(l => l.slice(1).map((p, j) => [...l[j], ...p]).filter(p => Math.abs(p[0] - x) < 90 && Math.abs(p[1] - z) < 90))), L = Math.hypot(x - q[2], z - q[3]) || 1, u = (x - q[2]) / L, v = (z - q[3]) / L; if (L > 60) return; const at = 17 + hash(i + .1) * 12, tx = x + u * at, tz = z + v * at; if (real && L > 15) return; if (!real && hash(i) < .5 && offRoad(tx, tz) > 14 && !yard(tx, tz, 4) && !wet(tx, tz, 4.5)) build('barn', tx, tz, a * RAD, 4 + hash(i + .2) * 3, 2.6, 3.6 + hash(i + .3) * 2, i % 5 ? COLS.barn : COLS.brick, i); if (i % 2) lots.push([[x + u * 7 + v * w * .5, z + v * 7 - u * w * .5], [x + u * 38 + v * w * .5, z + v * 38 - u * w * .5]]); });
+const TREE = ['#4d6b34', '#56733a', '#466330', '#5f773b', '#6b7a3c'], trunks = [], BARE = PARTS.map(p => p.bare).filter(Boolean), tree = (x, z, h, i, own) => { if (!own && BARE.some(f => f(x, z)) || wet(x, z, .8)) return; trunks.push(x, z); return put('tree', 500, x, z, hash(i) * 6.28, h * (.85 + hash(i + 1) * .35), h, h * (.85 + hash(i + 2) * .35), shade(TREE[Math.floor(hash(i + 3) * 5)], i + 4)); };
 const LARGE = {h: [11, 5.8, 7], l: [16, 6.2, 11], b: [15, 5, 9.5], c: [14, 4.6, 8.5]}, farms = [];
-const kit = {T, U, H, RAD, clamp, hash, lin, shade, COLS, FRAME, BRICK, put, build, block, low, clearOf, offRoad, nearest, inPoly, tree, at, yawF};
+const kit = {T, U, H, RAD, clamp, hash, lin, shade, COLS, FRAME, BRICK, put, build, block, low, clearOf, offRoad, nearest, inPoly, tree, at, yawF, wet};
 D.farms.forEach(([n, kind, x, z], i) => {
   if (kind === 'n') return farms.push({n, x, z, v: 1});
   if (PARTS.some(p => p.farm?.([n, kind, x, z], i, kit, D))) return n && farms.push({n, x, z});
@@ -265,7 +267,7 @@ D.orchards.forEach(([p, q, r, s]) => { const u = Math.hypot(q[0] - p[0], q[1] - 
 
 for (const [x, z, a, f] of D.platforms) put('plank_' + f, 500, x, z, a * RAD, 1, 1, 1, [1, 1, 1], 0, H(x, z) + .02);
 // Fences: panels of zigzag rails, or a low stone wall. They leave a gap at every road and house.
-const fence = (l, kind, min) => { for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, d] = l[i], n = Math.max(1, Math.round(Math.hypot(c - a, d - b) / 3)), yaw = Math.atan2(d - b, c - a), L = Math.hypot(c - a, d - b) / n; for (let j = 0; j < n; j++) { const t = (j + .5) / n, x = a + (c - a) * t, z = b + (d - b) * t; if (offRoad(x, z) < min || clearOf(x, z)[0] !== x) continue; const e = L / 2, p = Math.cos(yaw) * e, q = Math.sin(yaw) * e, h0 = H(x - p, z - q), h1 = H(x + p, z + q); if (kind !== 'iron' && yard(x, z, 1)) continue; put(kind === true ? 'wall' : kind || 'rail', 500, x, z, yaw, L, 1, 1, [1, 1, 1], h1 - h0, (h0 + h1) / 2); } } };
+const fence = (l, kind, min) => { for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, d] = l[i], n = Math.max(1, Math.round(Math.hypot(c - a, d - b) / 3)), yaw = Math.atan2(d - b, c - a), L = Math.hypot(c - a, d - b) / n; for (let j = 0; j < n; j++) { const t = (j + .5) / n, x = a + (c - a) * t, z = b + (d - b) * t; if (offRoad(x, z) < min || clearOf(x, z)[0] !== x || wet(x, z, L / 2 + .2)) continue; const e = L / 2, p = Math.cos(yaw) * e, q = Math.sin(yaw) * e, h0 = H(x - p, z - q), h1 = H(x + p, z + q); if (kind !== 'iron' && yard(x, z, 1)) continue; put(kind === true ? 'wall' : kind || 'rail', 500, x, z, yaw, L, 1, 1, [1, 1, 1], h1 - h0, (h0 + h1) / 2); } } };
 D.fences.forEach((f, i) => fence(f, i % 4 === 1, 7)); for (const f of D.stone) fence(f, true, 3); for (const f of D.iron) fence(f, 'iron', 4);
 for (const l of lots) fence(l, false, 12);
 const beside = (l, o) => l.map(([x, z], i) => { const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)], u = b[0] - a[0], v = b[1] - a[1], n = Math.hypot(u, v) || 1; return [x - v / n * o, z + u / n * o]; });
@@ -340,7 +342,7 @@ function paint(g, b, sx, sz, pikes, boost) {
   g.fillStyle = 'rgba(70,76,42,.85)'; for (const w of D.woods) { path(w, true); g.fill(); }
   g.fillStyle = 'rgba(122,120,80,.85)'; path(D.edge, true); g.fill(); for (const w of works) if (w.f && w.m.visible) { g.fillStyle = 'rgba(128,120,82,.8)'; path(D.forts[w.f], true); g.fill(); }
   g.fillStyle = 'rgba(112,130,70,.9)'; path(D.lawn, true); g.fill();
-  g.fillStyle = '#4f7f8e'; for (const p of [...D.ponds, ...D.creek]) { path(p, true); g.fill(); }
+  g.fillStyle = '#4f7f8e'; for (const p of [...D.ponds, ...D.creek.slice(0, D.run ? D.run.nat.length : D.creek.length)]) { path(p, true); g.fill(); }
   const line = (l, c, w) => { path(l); g.strokeStyle = c; g.lineWidth = Math.max(w * sx, .8); g.stroke(); };
   // Beyond the survey’s edge the old pikes follow today’s roads.
   g.save(); g.beginPath(); g.rect(0, 0, g.canvas.width, g.canvas.height); for (const e of D.ext) { e.forEach((q, i) => g[i ? 'lineTo' : 'moveTo']((q[0] - b.x) * sx, (q[1] - b.z) * sz)); g.closePath(); } g.clip('evenodd'); pikes(); g.restore();
@@ -351,5 +353,5 @@ function paint(g, b, sx, sz, pikes, boost) {
   for (const p of PARTS) p.paint?.(g, path, line, boost);
   line(D.rail, '#8d8578', 5 * boost); line(D.rail, '#4b4139', 2 * boost);
 }
-return {group, sets, held, date, street, update, paint, clearOf, farms, marks, trees, mats, solid, offRoad, trunks};
+return {group, sets, held, date, street, update, paint, clearOf, farms, marks, trees, mats, solid, offRoad, trunks, wet};
 }

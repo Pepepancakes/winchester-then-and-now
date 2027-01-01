@@ -19,9 +19,35 @@ window.Life = (() => {
   const files = (len, cav) => Math.min(Math.floor(len / (cav ? 1.5 : .78) / 2) * 2 + 1, cav ? 220 : 700);
   const count = (seed, c) => HT[c * 7 + 11], manner = (seed, c) => HT[c * 7 + 13 + seed % 50];
   // The moments between t1 and t2 (life seconds in step i) at which company c of a unit fires: the middle of its volley.
-  function volleys(i, seed, c, rf, t1, t2) { const T = RELOAD / rf, h = count(seed, c) + (manner(seed, c) < .3 ? .015 : manner(seed, c) < .6 ? .22 : .25), o = []; for (let n = Math.ceil(T0(i, t1) / T + h); (n - h) * T <= T0(i, t2); n++) o.push((n - h) * T - T0(i, 0)); return o; }
+  // skip: a rule that tells which of the numbered volleys are not fired (quiet, below).
+  function volleys(i, seed, c, rf, t1, t2, skip) { const T = RELOAD / rf, h = count(seed, c) + (manner(seed, c) < .3 ? .015 : manner(seed, c) < .6 ? .22 : .25), o = []; for (let n = Math.ceil(T0(i, t1) / T + h); (n - h) * T <= T0(i, t2); n++) if (!skip || !skip(n)) o.push((n - h) * T - T0(i, 0)); return o; }
   // The rounds gun g of a battery fires between t1 and t2: [moment, number of the shot].
   function rounds(i, seed, g, t1, t2) { const P = GUN0 + GUN1 * HT[g * 3 + seed], h = HT[g * 3 + seed + 1], o = []; for (let k = Math.ceil(T0(i, t1) / P + h); (k - h) * P <= T0(i, t2); k++) o.push([(k - h) * P - T0(i, 0), k]); return o; }
+
+  // ---- how a line comes into its fight and out of it ----
+  // A line that has come to its place dresses its ranks before it fires, and its companies open one after another, one to five seconds after the halt (at the ordinary speeds, where 20 seconds go to a round; in slow motion each company has its own count anyway).
+  // Once the step is over the firing thins out: after a minute about half the volleys are left. Where the step’s own text says the fight died down (lull in battles.js) it falls to picket fire within some seconds.
+  const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, BEAT = 20;
+  const thin = (past, lull, slow) => lull ? .8 * ease(slow ? 20 : 2, slow ? 90 : 14, past) : .5 * ease(slow ? 60 : 14, slow ? 240 : 55, past);
+  // When the unit last came to a halt, as seen t seconds into the step. legs: its track in the plan.
+  const halted = (legs, dur, t) => { let a = -1e9; if (legs) for (const L of legs) if (L.u1 * dur <= t + 1e-6) a = L.u1 * dur; return a; };
+  const opens = (seed, c) => .8 + 4.4 * HT[(seed * 3 + c * 29 + 401) % 2400];
+  // True if company c does not fire its volley number n. o: {i the step, legs, dur seconds the step lasts on the clock in use, lull, slow}.
+  function quiet(o, seed, c, n, rf) {
+    const T = (o.slow ? RELOAD : BEAT) / rf, t = (n - HT[c * 7 + 11]) * T - (o.slow ? T0(o.i, 0) : o.i * 97); if (!o.slow && t < halted(o.legs, o.dur, t) + opens(seed, c)) return true;
+    const p = thin(t - o.dur, o.lull, o.slow); return p > 0 && HT[(seed * 13 + c * 37 + (n % 997 + 997) % 997 * 17) % 2400] < p;
+  }
+  // Which face of its line each unit fronts as the step begins and as it ends: [before, after], 1 the side sin, cos of its angle points to. The rear rank stands on the other side, and keeps there while the line goes back, so that nobody changes places when it halts and turns about.
+  function fronts(b, i) {
+    const M = window.Moves, F = window.Fire, pl = M.plan(b, i); if (pl._fronts?.g === F.gen) return pl._fronts.v; const v = {};
+    [M.rest(b, i - 1), M.rest(b, i)].forEach((st, w) => { const l = F.from(Object.fromEntries(Object.entries(st).map(([id, s]) => [id, s.p])), st, b.units), sol = F.solve(l);
+      for (const u of l) { let sg = sol[u.id].sg, d = 5000; if (!sg) for (const e of l) if (e.side !== u.side) { const q = Math.hypot(e.x - u.x, e.z - u.z); if (q < d) { d = q; sg = Math.sign((e.x - u.x) * Math.sin(u.a) + (e.z - u.z) * Math.cos(u.a)); } } (v[u.id] ||= [0, 0])[w] = sg || 1; } });
+    for (const id in v) { v[id][0] ||= v[id][1]; v[id][1] ||= v[id][0]; } pl._fronts = {g: F.gen, v}; return v;
+  }
+  // The front of unit id while it is on the move, t of the way through the step (0 to 1): between -1 and 1.
+  function front(b, i, id, t) { const f = fronts(b, i)[id], L = window.Moves.plan(b, i).tracks[id]; if (!f) return 1; if (f[0] === f[1] || !L) return f[1]; const a = L[0].u0, z = L[L.length - 1].u1; return f[0] + (f[1] - f[0]) * ease(.3, .7, (t - a) / Math.max(1e-6, z - a)); }
+  // How hard a broken crowd is running, 0 to 1. halt: metres to where it stops, or from where it set off if it stood broken already. It slows to a walk over the last stretch, draws together and stands.
+  const flight_ = halt => ease(4, 60, halt);
 
   // ---- who is firing when ----
   // The units and the firing rule at t seconds of life into step i.
@@ -55,5 +81,5 @@ window.Life = (() => {
   const main = (b, i) => events(b, i).reduce((m, e) => !m || e.score > m.score ? e : m, null);
   // The hour to the second.
   const say = h => { const q = Math.floor(h * 3600 + 1e-6), m = Math.floor(q / 60) % 60, H = Math.floor(q / 3600) % 24; return `${H % 12 || 12}:${String(m).padStart(2, '0')}:${String(q % 60).padStart(2, '0')} ${H < 12 ? 'a.m.' : 'p.m.'}`; };
-  return {say, HT, RELOAD, GUN0, GUN1, WORD, V0, DRAG, flight, flown, T0, seedOf, files, count, manner, volleys, rounds, moment, scan, events, main};
+  return {say, HT, RELOAD, GUN0, GUN1, WORD, V0, DRAG, flight, flown, T0, seedOf, files, count, manner, volleys, rounds, thin, halted, opens, quiet, front, fronts, fleeing: flight_, moment, scan, events, main};
 })();

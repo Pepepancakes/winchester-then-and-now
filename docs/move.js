@@ -57,6 +57,13 @@ window.Moves = (() => {
     for (const i of ends) { let best = -1, bd = 90; around(nodes[i][0], nodes[i][1], 90, (j, d) => { if (nodes[j][2] !== nodes[i][2] && d < bd) { bd = d; best = j; } }); if (best >= 0 && bd > 20) link(i, best); }
     return {nodes, adj, around};
   }
+  // On along the road from p in the direction dir for l metres: the points of the road, taking the straighter way where it forks. Nothing if no road runs there.
+  function onward(p, dir, l) {
+    if (!G) return []; let i = -1, m = 40; G.around(p[0], p[1], 60, (k, d) => { if (d < m) { m = d; i = k; } }); if (i < 0) return []; const o = [], seen = new Set(); let [ux, uz] = dir, at = p, got = 0;
+    for (let n = 0; n < 200 && got < l; n++) { seen.add(i); let bj = -1, bc = .55; const list = n ? G.adj[i] : [[i], ...G.adj[i]]; for (const [j] of list) { if (n && seen.has(j)) continue; const q = G.nodes[j], d = Math.hypot(q[0] - at[0], q[1] - at[1]); if (d < 5) continue; const c = ((q[0] - at[0]) * ux + (q[1] - at[1]) * uz) / d; if (c > bc) { bc = c; bj = j; } }
+      if (bj < 0) break; const q = G.nodes[bj], d = Math.hypot(q[0] - at[0], q[1] - at[1]); if (n || bj !== i) { ux = (q[0] - at[0]) / d; uz = (q[1] - at[1]) / d; } o.push([q[0], q[1]]); got += d; at = q; i = bj; }
+    return o;
+  }
   // The shortest way from a to b that uses the roads: leave the start for any road point within reach, off-road yards counting half again.
   function route(a, b, reach) {
     if (!G) return null;
@@ -85,7 +92,7 @@ window.Moves = (() => {
   const hits = (a, b, poly, open) => { for (let i = open ? 1 : 0; i < poly.length; i++) if (cross(a, b, poly[i], poly[(i || poly.length) - 1])) return true; return false; };
   const inWoods = (x, z) => woods.some(w => x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1 && inPoly(w.p, x, z));
   const setup = (D, rows) => { G = graph(D); SG = rows ? water(rows) : null; FD = null; town = D.edge; woods = D.woods.map(p => ({p, x0: Math.min(...p.map(q => q[0])), x1: Math.max(...p.map(q => q[0])), z0: Math.min(...p.map(q => q[1])), z1: Math.max(...p.map(q => q[1]))})); gen++; };
-  const load = () => loading ||= Promise.all([fetch('era.json?v=a4fe3cf43f').then(r => r.json()), fetch('map.json?v=a4fe3cf43f').then(r => r.json()).catch(() => null)]).then(([D, rows]) => setup(D, rows)).catch(() => {});
+  const load = () => loading ||= Promise.all([fetch('era.json?v=1da44ab61f').then(r => r.json()), fetch('map.json?v=1da44ab61f').then(r => r.json()).catch(() => null)]).then(([D, rows]) => setup(D, rows)).catch(() => {});
 
   // ---- streams ----
   // Every piece of every creek and run, in a grid of 120 m squares. hit() lists where the straight line a-b crosses water.
@@ -248,6 +255,9 @@ window.Moves = (() => {
       const through = town && D > 250 && (inPoly(town, a[0], a[1]) || inPoly(town, b[0], b[1]) || hits(a, b, town)), r = D > 500 || through ? route(a, b, through ? 350 : march ? clamp(D * .3, 250, 600) : 250) : null;
       if (r && r.len < D * (through ? 1.9 : 1.4) + (through ? 150 : 0) && r.len - r.off > D * .4) { pts = r.pts; onRoad = true; }
     }
+    // A road met a little beyond the place it was wanted for, or a point of the way that lies on a side road: nobody walks out there and back again. The spur is cut off.
+    if (onRoad) { const back = (p, q, r) => (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1]) < -.5 * Math.hypot(q[0] - p[0], q[1] - p[1]) * Math.hypot(r[0] - q[0], r[1] - q[1]); pts = pts.filter((q, i) => !i || i === pts.length - 1 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > .5);
+      for (let n = 0, i = 1; n < 400 && i < pts.length - 1;) if (back(pts[i - 1], pts[i], pts[i + 1])) { pts = [...pts.slice(0, i), ...pts.slice(i + 1)]; i = Math.max(1, i - 1); n++; } else i++; }
     const lateral = D > 1 ? Math.abs(((b[0] - a[0]) * ax[0] + (b[1] - a[1]) * ax[1]) / D) : 0;
     const far = guns ? D > 150 : onRoad || D > Math.max(cav ? 400 : 700, len * 1.5) || lateral > .8 && D > Math.max(150, len * .5);
     if (mode === 'line' && (isCol(f1) || isCol(f0) || far)) mode = 'col';
@@ -288,13 +298,18 @@ window.Moves = (() => {
       let pre = null;
       if (isCol(f0) && o.pre) { const sp = o.pre, fwd = (sp[N - 1][0] - sp[0][0]) * sd[0] + (sp[N - 1][1] - sp[0][1]) * sd[1] >= 0; head = fwd ? 1 : 0; pre = fwd ? sp.slice(0, 6) : sp.slice(5).reverse(); pre[pre.length - 1] = fine[0]; }
       let ed = null; if (isCol(f1)) { const bx = axis(B[2]), e = P.ed || sd, k = bx[0] * e[0] + bx[1] * e[1] >= 0 ? 1 : -1; ed = [bx[0] * k, bx[1] * k]; }
-      if (pre) { const Q = poly(pre); s0 = Q.S; E = poly([...pre, ...fine.slice(1)], null, ed || P.ed || sd); } else E = poly(fine, sd, ed || P.ed || sd);
+      // The front half of a column that has halted stands on along the road it came by. Off the road it stands the way it marched, unless its recorded angle says nearly the same.
+      let on = []; if (isCol(f1) && P.ed && S > 30) { const w = ptAt(P, S - Math.min(45, S * .6)), wd = Math.hypot(b[0] - w[0], b[1] - w[1]) || 1, way = [(b[0] - w[0]) / wd, (b[1] - w[1]) / wd]; on = onRoad ? onward(b, way, len * .55 + 20) : []; if (on.length || ed[0] * way[0] + ed[1] * way[1] < .9) ed = on.length ? null : way; if (on.length) { const p = on.length > 1 ? on.at(-2) : b, q = on.at(-1), d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; ed = [(q[0] - p[0]) / d, (q[1] - p[1]) / d]; } }
+      if (pre) { const Q = poly(pre); s0 = Q.S; E = poly([...pre, ...fine.slice(1), ...on], null, ed || P.ed || sd); } else E = poly([...fine, ...on], sd, ed || P.ed || sd);
     }
     const Lc = mode !== 'col' ? Math.max(120, len * 1.3) : guns ? Math.max(60, (o.guns || 4) * 26) : Math.max(60, isCol(f0) || isCol(f1) ? len * (cav ? 1.1 : 1) : Math.min(len * (cav ? 1.1 : 1), Math.max(S * .9, 120)));
+    if (mode === 'rally' && isCol(f1)) { const bx = axis(B[2]), e = P.ed || P.sd, k = bx[0] * e[0] + bx[1] * e[1] >= 0 ? 1 : -1; E = poly(fine, P.sd, [bx[0] * k, bx[1] * k]); }
+    // The body as it stood before this leg (a column at rest, or one that comes to a new stretch of road): its points and its length. Over its own first length the unit passes from that shape into the new one, so that nothing jumps when a step begins.
+    const pre0 = isCol(f0) && o.pre ? o.pre : null;
     const e = P.ed || P.sd, bx = axis(B[2]), flip = (bx[0] * e[0] + bx[1] * e[1]) * (head ? 1 : -1) >= 0 ? 1 : -1;
     // attack: a line of foot or horse that comes up to the enemy in this leg: when time allows it halts, fires and charges the last stretch (real marching, below)
     const closes = !guns && f1 === 'line' && (mode === 'line' || mode === 'col') && o.touch < (cav ? 270 : 240) && (o.foe0 ?? 1e9) - o.foe > 40, Wc = W ? W.arc / 1.25 : 0, C = cst.at(-1);
-    return {u0: o.u0, u1: o.u1, A, B, f0, f1, mode, kind: o.kind || 0, wet: wets, fx, P, E, s0, S: S + (W ? W.mid : 0), PS: S, W, Wc, Ct: C + Wc, closes, touch: o.touch, clo: (o.foe0 ?? 1e9) - o.foe, near, seed: o.seed || 0, cst, C, Lc, Sd, win, wout, head, flip, onRoad: !!onRoad,
+    return {u0: o.u0, u1: o.u1, A, B, f0, f1, mode, kind: o.kind || 0, wet: wets, fx, P, E, s0, S: S + (W ? W.mid : 0), PS: S, W, Wc, Ct: C + Wc, closes, touch: o.touch, clo: (o.foe0 ?? 1e9) - o.foe, near, seed: o.seed || 0, cst, C, Lc, Sd, win, wout, head, flip, pre0, h0: o.h0 || null, onRoad: !!onRoad,
       turn: ((B[2] - A[2]) % 180 + 270) % 180 - 90, full: [...(W && W.first ? swept(W, 1) : []), ...pts, ...(W && !W.first ? swept(W, 1) : [])].map(q => LL(q[0], q[1]))};
   }
   // The wheel that turns a line from A's front to B's: about which flank (e: 1 the end its axis points to, -1 the other), before the advance (first) or after it, where the
@@ -321,25 +336,29 @@ window.Moves = (() => {
     const len = L.A[3] + (L.B[3] - L.A[3]) * g, guns = L.kind === 2, going = go ?? (v > 0 && v < 1 && (L.S > 2 || Math.abs(L.turn) > 1));
     let form = 0, rout = 0, out = false;
     if (L.mode === 'col') { const fi = isCol(L.f0) ? 1 : smooth(s / L.win), fo = isCol(L.f1) ? 1 : 1 - smooth((s - (L.Sd - L.wout)) / L.wout); form = Math.min(fi, fo); out = fo < fi; }
-    else if (L.mode === 'rout' || L.mode === 'rally') { rout = Math.min(L.f0 === 'rout' ? 1 : smooth(v / .12), L.f1 === 'rout' ? 1 : 1 - smooth((v - .7) / .3)); if (L.onRoad) form = Math.min(smooth(v / .15), 1 - smooth((v - .85) / .15)); } // a broken crowd on a road strings out along it, and gathers again where it stops
+    if (L.mode === 'col' && L.S < 40 && isCol(L.f0) !== isCol(L.f1)) form = isCol(L.f0) ? 1 - smooth(v) : smooth(v); // it changes formation where it stands
+    if (L.mode === 'rout' || L.mode === 'rally') { rout = Math.min(L.f0 === 'rout' ? 1 : smooth(v / .12), L.f1 === 'rout' ? 1 : 1 - smooth((v - .7) / .3)); if (L.onRoad) form = Math.min(smooth(v / .15), 1 - smooth((v - .85) / .15)); if (isCol(L.f0)) form = Math.max(form, 1 - smooth(v / .15)); if (isCol(L.f1)) form = Math.max(form, smooth((v - .7) / .3)); } // a broken crowd on a road strings out along it, and gathers again where it stops
     const sk = (L.f0 === 'skirm' ? 1 : 0) + ((L.f1 === 'skirm' ? 1 : 0) - (L.f0 === 'skirm' ? 1 : 0)) * smooth((v - .55) / .45);
     let spine = null, wade = 0, Lc = L.Lc;
-    for (const f of L.fx) { const d = Math.abs(s - f.s); if (d < f.r && going) { const w = smooth(1 - d / f.r); if (!f.wade) Lc = Math.min(Lc, L.Lc * (1 - .35 * w)); else if (w > wade && form < .5 && !rout) { wade = w; spine = f; } } }
+    for (const f of L.fx) { const d = Math.abs(s - f.s); if (d < f.r && (going || !f.wade)) { const w = smooth(1 - d / f.r) * (f.wade ? smooth(Math.min(s, S - s) / 25) : 1); if (!f.wade) Lc = Math.min(Lc, L.Lc * (1 - .35 * w)); else if (w > wade && form < .5 && !rout) { wade = w; spine = f; } } }
     if (wade > 0 && form === 0) { // wading in line: the men in the water fall behind, and the rest of the line is ragged
       const a = axis(ang), f = spine, k1 = Math.min(1, wade * 3); spine = []; form = .02;
       for (let k = 0; k < N; k++) { const t = k / (N - 1) - .5, lx = c[0] + a[0] * t * len, lz = c[1] + a[1] * t * len, dk = ((lx - f.x) * f.nx + (lz - f.z) * f.nz) / 30, lag = wade * RAG[k] * 10 + k1 * 18 * Math.exp(-dk * dk); spine.push([lx - c[2] * lag, lz - c[3] * lag]); }
     } else if (form > 0) {
       const a = axis(ang), sg = out || rout > 0 && v > .5 ? L.flip : 1; spine = [];
       for (let k = 0; k < N; k++) { const t = k / (N - 1) - .5, q = ptAt(L.E, L.s0 + s + t * Lc * (L.head ? 1 : -1)), lx = c[0] + a[0] * t * len * sg, lz = c[1] + a[1] * t * len * sg; spine.push([lx + (q[0] - lx) * form, lz + (q[1] - lz) * form]); }
+      if (L.pre0) { const w = 1 - smooth(s / Math.max(60, Math.min(Lc, S) * .8)); if (w > 0) for (let k = 0; k < N; k++) { spine[k][0] += (L.pre0[k][0] - spine[k][0]) * w; spine[k][1] += (L.pre0[k][1] - spine[k][1]) * w; } }
     }
+    // a broken crowd at rest keeps the way it came; when it goes off again it turns into the new way over the first yards
+    if (rout > 0 && L.h0 && s < 90) { const w = 1 - smooth(s / 90), a0 = Math.atan2(c[3], c[2]), d = Math.atan2(L.h0[1], L.h0[0]) - a0, a = a0 + Math.atan2(Math.sin(d), Math.cos(d)) * w; c = [c[0], c[1], Math.cos(a), Math.sin(a)]; }
     const ll = LL(c[0], c[1]);
-    return {p: [ll[0], ll[1], ang, len], f: v >= 1 ? L.f1 : L.mode === 'col' ? 'col' : L.mode === 'line' ? 'line' : 'rout', rout, skirm: sk * (1 - form) * (1 - rout), limber: guns && (going && L.S > 30 || form > .5), form: v >= 1 && !isCol(L.f1) ? 0 : form, wade,
+    return {p: [ll[0], ll[1], ang, len], f: v >= 1 ? L.f1 : L.mode === 'col' ? 'col' : L.mode === 'line' ? 'line' : 'rout', rout, skirm: sk * (1 - form) * (1 - rout), limber: guns && (going && L.S > 30 || form > .5), lost: L.f1 === 'lost' && v > .97 || L.f0 === 'lost', form: v >= 1 && !isCol(L.f1) ? 0 : form, wade,
       moving: going, run: L.mode === 'rout' && going, hx: c[2], hz: c[3], spine, head: L.head, leg: L, s: s + (W ? W.mid * wh : 0), ps: s, wh: W ? wh : 0, wheeling: !!wheeling, c: ct};
   }
   // A unit standing where the data puts it, in the formation the data gives.
   function still(p, f, kind) {
     f ||= 'line'; const c = xz(p), a = axis(p[2]), col = isCol(f);
-    return {p, f, form: col ? 1 : 0, rout: f === 'rout' ? 1 : 0, skirm: f === 'skirm' ? 1 : 0, limber: col && kind === 2, moving: false, run: false, hx: a[0], hz: a[1], head: 1,
+    return {p, f, form: col ? 1 : 0, rout: f === 'rout' ? 1 : 0, skirm: f === 'skirm' ? 1 : 0, limber: col && kind === 2, lost: f === 'lost', moving: false, run: false, hx: a[0], hz: a[1], head: 1,
       spine: col ? Array.from({length: N}, (_, k) => [c[0] + a[0] * (k / (N - 1) - .5) * p[3], c[1] + a[1] * (k / (N - 1) - .5) * p[3]]) : null};
   }
   // The path gone over so far, for the dotted trail on the flat map.
@@ -379,6 +398,13 @@ window.Moves = (() => {
     for (const id in b.at[i]) o[id] = pl.end[id] || was[id] || still(b.at[i][id], null, kindOf(b, id));
     return b._rest.v[i] = o;
   }
+  // Not every unit comes to its place at the last instant of the step. Units that end the step side by side come up together, within some moments of each other; the groups come in one after another, and the last stands before the step is over.
+  // late: the share of the step that is left when a unit halts. Drawn by lot; no record gives it.
+  function arrivals(b, i) {
+    const ids = Object.keys(b.ph[i].m).filter(id => b.at[i][id]), to = b.at[i], grp = {}, c = {}; for (const id of ids) c[id] = [...xz(to[id]), to[id][3] / 2];
+    for (const id of ids) { if (grp[id]) continue; const q = [id]; grp[id] = id; while (q.length) { const a = q.pop(); for (const e of ids) if (!grp[e] && b.units[e][0] === b.units[a][0] && Math.hypot(c[e][0] - c[a][0], c[e][1] - c[a][1]) < c[e][2] + c[a][2] + 120) { grp[e] = id; q.push(e); } } }
+    const o = {}; for (const id of ids) o[id] = .03 + .09 * rnd(idHash(grp[id]) + i * 17.3) + .025 * rnd(idHash(id) + i * 5.1); return o;
+  }
   function plan(b, i) {
     if (b._plan?.gen !== gen) b._plan = {gen, v: []};
     if (b._plan.v[i]) return b._plan.v[i];
@@ -387,7 +413,7 @@ window.Moves = (() => {
     const us = mids.map((q, j) => { const T = clock && clock[1] > clock[0] && (typeof q.h === 'number' ? {a: q.h} : hours(q.t || '')); return T ? (T.a - clock[0]) / (clock[1] - clock[0]) : (j + 1) / (mids.length + 1); });
     for (let j = 0; j < us.length; j++) us[j] = clamp(us[j], (j ? us[j - 1] : 0) + .04, 1 - .04 * (us.length - j));
     const ids = new Set(Object.keys(ph.m)); mids.forEach(q => Object.keys(q.m || {}).forEach(id => ids.add(id)));
-    const tracks = {}, end = {}, first = {}; let far = 0;
+    const tracks = {}, end = {}, first = {}, late = arrivals(b, i); let far = 0;
     for (const id of ids) {
       if (!to[id]) continue;
       const side = b.units[id][0], kind = kindOf(b, id), keys = [];
@@ -399,9 +425,10 @@ window.Moves = (() => {
       const touch = p => { const c = xz(p), a = axis(p[2]); let d = 1e9; for (const e in to) if (b.units[e][0] !== side && kindOf(b, e) !== 2) { const q = xz(to[e]), w = axis(to[e][2]), h = to[e][3] / 2; for (let j = -2; j <= 2; j++) { const x = c[0] + a[0] * p[3] * j / 4 - q[0], z = c[1] + a[1] * p[3] * j / 4 - q[1], l = clamp(x * w[0] + z * w[1], -h, h); d = Math.min(d, Math.hypot(x - w[0] * l, z - w[1] * l)); } } return d; };
       const blocks = [...Object.keys(to).filter(e => e !== id && !ids.has(e) && b.units[e][0] === side && kindOf(b, e) !== 2).map(e => { const c = xz(to[e]), a = axis(to[e][2]), h = to[e][3] / 2; return {open: true, pad: 45, p: [[c[0] - a[0] * h, c[1] - a[1] * h], [c[0] + a[0] * h, c[1] + a[1] * h]]}; }),
         ...woods.filter(w => Math.hypot(w.x1 - w.x0, w.z1 - w.z0) < 700).map(w => ({p: w.p, pad: 25}))];
+      if (ph.m[id]) keys.at(-1).u = Math.max(1 - late[id], keys.length > 1 ? (keys.at(-2).u + 1) / 2 : .5);
       let u = 0, st = was[id]; const legs = [];
       for (const k of keys) {
-        const L = leg(st.p, k.m.p, {u0: u, u1: k.u, f0: st.f, f1: k.m.f, v: k.m.v, road: k.m.road, kind, guns: b.units[id][3], foe: foe(k.m.p), touch: touch(k.m.p), foe0: foe(st.p), blocks, pre: st.spine, seed: idHash(id) + legs.length * 7 + i * 13});
+        const L = leg(st.p, k.m.p, {u0: u, u1: k.u, f0: st.f, f1: k.m.f, v: k.m.v, road: k.m.road, kind, guns: b.units[id][3], foe: foe(k.m.p), touch: touch(k.m.p), foe0: foe(st.p), blocks, pre: st.spine, h0: st.hx != null ? [st.hx, st.hz] : null, seed: idHash(id) + legs.length * 7 + i * 13});
         legs.push(L); st = legAt(L, 1); st.p = k.m.p; st.leg = null; st.moving = false; u = k.u; far = Math.max(far, L.PS);
       }
       tracks[id] = legs; end[id] = st; first[id] = legAt(legs[0], 0);
@@ -444,7 +471,7 @@ window.Moves = (() => {
   function slowAt(L, t) {
     const B = L.sch.b; let c = 0, q = null, was = null; for (const b of B) { if (t < b.t0) break; if (t < b.t1) { q = b; break; } was = b; c = b.c1; }
     let sp = 0; if (q) { const r = run(L, q, t - q.t0); c = q.c0 + r[0]; sp = r[1]; }
-    const st = legAt(L, L.Ct ? c / L.Ct : 1, c, !!q); if (st.form > 0 && c >= L.Ct && !isCol(L.f1)) st.form = 0;
+    const st = L.Ct > .5 ? legAt(L, c / L.Ct, c, !!q) : legAt(L, clamp(t / Math.min(90, L.sch.tl || 1), 0, 1), L.Ct, false); if (st.form > 0 && L.Ct > .5 && c >= L.Ct && !isCol(L.f1)) st.form = 0;
     // for the drawing: seconds and metres since it set off (tm, bs) and till it halts (tr, be), its pace, whether this is the charge; or seconds since it halted (ts) and till it goes on (tn)
     const bd = q || (was && t - was.t1 < 14 ? was : null); st.bd = bd; st.bx = bd ? t - bd.t0 : 0;
     if (q) Object.assign(st, {tm: t - q.t0, tr: q.t1 - t, bs: c - q.c0, be: q.c1 - c, sp, chg: q.chg, ts: 0, tn: 0, hold: false}); else { const nx = B.find(b => b.t0 > t); Object.assign(st, {tm: 0, tr: 0, bs: 0, be: 0, sp: 0, chg: false, ts: was ? t - was.t1 : L.sch.halt === 0 ? t : 1e9, tn: nx ? nx.t0 - t : 1e9, hold: !!(nx && nx.chg && L.sch.halt != null)});
