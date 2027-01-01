@@ -12,7 +12,7 @@
 // advances in line if the move is short, and otherwise faces its line of march, folds into a column about as long as
 // its line (fours, two ranks deep, come to the same length), marches, and deploys on arriving, or about 300 yards short
 // if the enemy is close. Cavalry does the same and so charges in line. Guns limber up for anything but a few yards.
-// Routes: "road": 1, or by default a long move that begins and ends near a road, or one that crosses the town, takes
+// Routes ("road": 0 keeps a move off the roads altogether): "road": 1, or by default a long move that begins and ends near a road, or one that crosses the town, takes
 // the shortest way along the roads and streets of the Army's survey (era.json: roads, streets, lane). A move with "v"
 // points goes through them as drawn. Off the roads a column goes around a small wood and around the end of a friendly
 // line when that costs little. Woods and climbs slow a unit down.
@@ -37,7 +37,11 @@ window.Moves = (() => {
   // ---- the roads as a graph ----
   function graph(D) {
     const nodes = [], adj = [], grid = new Map(), cell = (x, z) => Math.floor(x / 60) * 8192 + Math.floor(z / 60);
-    const link = (a, b) => { const d = Math.hypot(nodes[a][0] - nodes[b][0], nodes[a][1] - nodes[b][1]); adj[a].push([b, d]); adj[b].push([a, d]); };
+    // a turn from one street into another counts as 30 m more, so that a march through the town keeps to one street as long as it can and does not go up it like a staircase
+    const link = (a, b) => { const d = Math.hypot(nodes[a][0] - nodes[b][0], nodes[a][1] - nodes[b][1]) + (nodes[a][2] !== nodes[b][2] ? 30 : 0); adj[a].push([b, d]); adj[b].push([a, d]); };
+    // The roads of the survey are drawn with few points, and in the town such a line runs straight over the houses that the street maps place. A stretch of road that meets a building is left out of the graph:
+    // the way through the town is then by its streets, which are clear, and the road's two ends there look for the nearest street like any loose end.
+    const nRoads = D.roads.filter(r => r[1] && r[1].length > 1).length;
     const lines = [...D.roads.map(r => r[1]), ...D.streets, D.lane].filter(l => l && l.length > 1), ends = [];
     lines.forEach((l, li) => {
       let prev = -1;
@@ -45,7 +49,7 @@ window.Moves = (() => {
         const n = i ? Math.max(1, Math.ceil(Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]) / 30)) : 1;
         for (let j = 1; j <= n; j++) {
           const t = j / n, x = i ? l[i - 1][0] + (l[i][0] - l[i - 1][0]) * t : l[0][0], z = i ? l[i - 1][1] + (l[i][1] - l[i - 1][1]) * t : l[0][1], id = nodes.length;
-          nodes.push([x, z, li]); adj.push([]); if (prev >= 0) link(prev, id); else ends.push(id); prev = id;
+          nodes.push([x, z, li]); adj.push([]); if (prev < 0) ends.push(id); else if (li < nRoads && !clearWay(nodes[prev], nodes[id], 1.5)) ends.push(prev, id); else link(prev, id); prev = id;
         }
       }
       ends.push(prev);
@@ -54,7 +58,18 @@ window.Moves = (() => {
     const around = (x, z, r, f) => { const n = Math.ceil(r / 60), cx = Math.floor(x / 60), cz = Math.floor(z / 60); for (let a = cx - n; a <= cx + n; a++) for (let b = cz - n; b <= cz + n; b++) for (const i of grid.get(a * 8192 + b) || []) { const d = Math.hypot(nodes[i][0] - x, nodes[i][1] - z); if (d <= r) f(i, d); } };
     // Lines that cross or touch are joined where their points come close; a loose end reaches a little further for its road.
     nodes.forEach((p, i) => around(p[0], p[1], 20, (j, d) => { if (j > i && nodes[j][2] !== p[2]) link(i, j); }));
-    for (const i of ends) { let best = -1, bd = 90; around(nodes[i][0], nodes[i][1], 90, (j, d) => { if (nodes[j][2] !== nodes[i][2] && d < bd) { bd = d; best = j; } }); if (best >= 0 && bd > 20) link(i, best); }
+    // Two lines that truly cross are joined there as well, whatever the distance between their nearest points: with a point every 30 m, two streets crossing square could miss each other by a metre and leave the town in pieces.
+    { const next = new Int32Array(nodes.length).fill(-1); for (let i = 0; i + 1 < nodes.length; i++) if (nodes[i + 1][2] === nodes[i][2] && adj[i].some(e => e[0] === i + 1)) next[i] = i + 1;
+      const X = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, c) * o(a, b, d) <= 0 && o(c, d, a) * o(c, d, b) <= 0; };
+      nodes.forEach((p, i) => { if (next[i] < 0) return; const q = nodes[next[i]]; around(p[0], p[1], 62, j => { if (j <= i || nodes[j][2] === p[2] || next[j] < 0 || !X(p, q, nodes[j], nodes[next[j]])) return; let bi = i, bj = j, bd = 1e9; for (const a of [i, next[i]]) for (const b of [j, next[j]]) { const d = Math.hypot(nodes[a][0] - nodes[b][0], nodes[a][1] - nodes[b][1]); if (d < bd) { bd = d; bi = a; bj = b; } } if (!adj[bi].some(e => e[0] === bj)) link(bi, bj); }); }); }
+    for (const i of ends) { let best = -1, bd = 90; around(nodes[i][0], nodes[i][1], 90, (j, d) => { if (nodes[j][2] !== nodes[i][2] && d < bd && clearWay(nodes[i], nodes[j], 1)) { bd = d; best = j; } }); /* not across a row of houses: an alley that stops behind them stops there */ if (best >= 0 && bd > 20) link(i, best); }
+    // The survey's roads stop at the edge of the town and of the sheet, some hundreds of metres short of the streets and of each other, which left the roads in eight separate parts: no march could go
+    // through the town by road, and so it went straight across the blocks. A road did not end in a field. Each loose end is carried straight on to the nearest point of another part that lies ahead of it
+    // (within 60 degrees of the way the road was going, and no farther than 2,200 m), the shortest such joins first, until no part is left that can be joined. These joins are our own; no map draws them.
+    for (let round = 0; round < 40; round++) { const comp = new Int32Array(nodes.length).fill(-1); let nc = 0; for (let i = 0; i < nodes.length; i++) { if (comp[i] >= 0) continue; const st = [i]; comp[i] = nc; while (st.length) { const k = st.pop(); for (const [j] of adj[k]) if (comp[j] < 0) { comp[j] = nc; st.push(j); } } nc++; } if (nc < 2) break;
+      let best = null; for (let i = 0; i < nodes.length; i++) { if (adj[i].length !== 1) continue; const p = nodes[i], q = nodes[adj[i][0][0]], l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, ux = (p[0] - q[0]) / l, uz = (p[1] - q[1]) / l;
+        for (let j = 0; j < nodes.length; j++) { if (comp[j] === comp[i]) continue; const dx = nodes[j][0] - p[0], dz = nodes[j][1] - p[1], d = Math.hypot(dx, dz); if (d > 2200 || best && d >= best[0] || dx * ux + dz * uz < .5 * d) continue; best = [d, i, j]; } }
+      if (!best) break; link(best[1], best[2]); }
     return {nodes, adj, around};
   }
   // On along the road from p in the direction dir for l metres: the points of the road, taking the straighter way where it forks. Nothing if no road runs there.
@@ -70,8 +85,10 @@ window.Moves = (() => {
     const {nodes, adj, around} = G, dist = new Map(), from = new Map(), heap = [], OFF = 1.5, goal = new Map();
     const push = (d, i) => { heap.push([d, i]); let k = heap.length - 1; while (k) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
     const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { let m = k; const l = 2 * k + 1, r = l + 1; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
-    around(a[0], a[1], reach, (i, d) => { dist.set(i, d * OFF); push(d * OFF, i); });
-    around(b[0], b[1], reach, (i, d) => goal.set(i, d * OFF));
+    // the way to the road and from it is across country; where that would be through a house it counts five times, so that in the town the nearest street that can be walked to is taken
+    const inA = !!town && inPoly(town, a[0], a[1]), inB = !!town && inPoly(town, b[0], b[1]), off = (p, i, d) => d * OFF * (d > 3 && houses() && (d < 300 ? !clearWay(p, nodes[i], 1) : p === a ? inA : inB) ? 5 : 1); /* a long way across the town is through houses for certain */
+    around(a[0], a[1], reach, (i, d) => { const c = off(a, i, d); dist.set(i, c); push(c, i); });
+    around(b[0], b[1], reach, (i, d) => goal.set(i, off(b, i, d)));
     if (!heap.length || !goal.size) return null;
     let best = Infinity, end = -1;
     while (heap.length) {
@@ -92,7 +109,7 @@ window.Moves = (() => {
   const hits = (a, b, poly, open) => { for (let i = open ? 1 : 0; i < poly.length; i++) if (cross(a, b, poly[i], poly[(i || poly.length) - 1])) return true; return false; };
   const inWoods = (x, z) => woods.some(w => x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1 && inPoly(w.p, x, z));
   const setup = (D, rows) => { G = graph(D); SG = rows ? water(rows) : null; FD = null; town = D.edge; woods = D.woods.map(p => ({p, x0: Math.min(...p.map(q => q[0])), x1: Math.max(...p.map(q => q[0])), z0: Math.min(...p.map(q => q[1])), z1: Math.max(...p.map(q => q[1]))})); gen++; };
-  const load = () => loading ||= Promise.all([fetch('era.json?v=1c7581b2b6').then(r => r.json()), fetch('map.json?v=1c7581b2b6').then(r => r.json()).catch(() => null)]).then(([D, rows]) => setup(D, rows)).catch(() => {});
+  const load = () => loading ||= Promise.all([fetch('era.json?v=31451a8704').then(r => r.json()), fetch('map.json?v=31451a8704').then(r => r.json()).catch(() => null)]).then(([D, rows]) => setup(D, rows)).catch(() => {});
 
   // ---- streams ----
   // Every piece of every creek and run, in a grid of 120 m squares. hit() lists where the straight line a-b crosses water.
@@ -212,6 +229,48 @@ window.Moves = (() => {
     way.sort((p, q) => p[0] - q[0]);
     return curve([a, ...way.map(([t, o]) => [a[0] + ux * t - uz * o, a[1] + uz * t + ux * o]), b]);
   }
+  // ---- buildings ----
+  // A column keeps to the streets and goes round a house, a barn or a block of houses; it does not march through them. The buildings are the ones the 3D view draws (site/ground.js), in squares of 24 m.
+  let BG;
+  function houses() {
+    if (BG !== undefined) return BG; const g = typeof window !== 'undefined' && window.GROUND; if (!g || !g.b) return BG = null; const m = new Map(), b = g.b;
+    for (let i = 0; i < b.length; i += 5) { const w = b[i + 3] / 2, d = b[i + 4] / 2; if (Math.max(w, d) < 1.5) continue; const a = b[i + 2] * RAD, c = Math.cos(a), sn = Math.sin(a), o = {x: b[i], z: b[i + 1], c, s: sn, w, d}, rx = Math.abs(c) * w + Math.abs(sn) * d + 4, rz = Math.abs(sn) * w + Math.abs(c) * d + 4;
+      for (let u = Math.floor((o.x - rx) / 24); u <= Math.floor((o.x + rx) / 24); u++) for (let v = Math.floor((o.z - rz) / 24); v <= Math.floor((o.z + rz) / 24); v++) { const k = u * 100003 + v, l = m.get(k); l ? l.push(o) : m.set(k, [o]); } }
+    return BG = m;
+  }
+  // Is the spot within pad metres (4 at most) of a building?
+  function built(x, z, pad = 0) { const m = houses(); if (!m) return false; const l = m.get(Math.floor(x / 24) * 100003 + Math.floor(z / 24)); if (l) for (let i = 0; i < l.length; i++) { const b = l[i]; if (Math.abs((x - b.x) * b.c + (z - b.z) * b.s) < b.w + pad && Math.abs(-(x - b.x) * b.s + (z - b.z) * b.c) < b.d + pad) return true; } return false; }
+  const clearWay = (a, b, pad) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(d / 1.5)); for (let i = 0; i <= n; i++) if (built(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, pad)) return false; return true; };
+  // The shortest way from a to b on a 3 m lattice that keeps 2.4 m clear of every building (a column of fours is about 3 m wide). Where there is no such way, as when a recorded place itself lies in a house, it goes through: a step inside a building counts forty times its length.
+  function around(a, b) {
+    const h = 3, M = 75, x0 = Math.min(a[0], b[0]) - M, z0 = Math.min(a[1], b[1]) - M, W = Math.ceil((Math.abs(a[0] - b[0]) + 2 * M) / h) + 1, H = Math.ceil((Math.abs(a[1] - b[1]) + 2 * M) / h) + 1; if (W * H > 250000) return null;
+    const g = new Float32Array(W * H).fill(Infinity), from = new Int32Array(W * H).fill(-1), shut = new Int8Array(W * H), done = new Uint8Array(W * H), heap = [], cell = p => Math.round((p[1] - z0) / h) * W + Math.round((p[0] - x0) / h), A = cell(a), B = cell(b), bx = B % W, bz = (B - bx) / W;
+    const isShut = i => shut[i] || (shut[i] = built(x0 + (i % W) * h, z0 + Math.floor(i / W) * h, 2.4) ? 2 : 1), est = i => Math.hypot(i % W - bx, Math.floor(i / W) - bz) * h;
+    const push = (f, i) => { heap.push([f, i]); let k = heap.length - 1; while (k) { const q = (k - 1) >> 1; if (heap[q][0] <= heap[k][0]) break; [heap[q], heap[k]] = [heap[k], heap[q]]; k = q; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { let m = k; const l = 2 * k + 1, r = l + 1; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+    g[A] = 0; push(est(A), A);
+    while (heap.length) { const i = pop()[1]; if (done[i]) continue; done[i] = 1; if (i === B) break; const x = i % W, z = (i - x) / W;
+      for (let dz = -1; dz < 2; dz++) for (let dx = -1; dx < 2; dx++) { if (!dx && !dz) continue; const u = x + dx, v = z + dz; if (u < 0 || v < 0 || u >= W || v >= H) continue; const j = v * W + u; if (done[j]) continue; const c = g[i] + (dx && dz ? 1.4142 : 1) * h * (isShut(j) === 2 ? 40 : 1); if (c < g[j]) { g[j] = c; from[j] = i; push(c + est(j), j); } } }
+    if (!done[B]) return null; const way = []; for (let i = B; i >= 0; i = from[i]) way.push([x0 + (i % W) * h, z0 + Math.floor(i / W) * h]); way.reverse(); way[0] = a; way[way.length - 1] = b;
+    // pulled straight: from each point on to the farthest one that can be walked to in a straight line
+    const out = [a]; for (let i = 0; i < way.length - 1;) { let j = i + 1; for (let k = Math.min(way.length - 1, i + 60); k > i + 1; k--) if (clearWay(way[i], way[k], 2.1)) { j = k; break; } out.push(way[j]); i = j; }
+    return out;
+  }
+  // A marching path led round the buildings it would pass through. Looked at every 2 m; each stretch that lies in or hard against a building is replaced by the way round (around()).
+  function skirt(pts) {
+    if (!houses() || pts.length < 2) return pts; const P = poly(pts); if (P.S < 12) return pts; const n = Math.ceil(P.S / 2), q = [], bad = []; let any = false;
+    for (let i = 0; i <= n; i++) { const p = ptAt(P, P.S * i / n); q.push([p[0], p[1]]); const b = built(p[0], p[1], 1.8); bad.push(b); any ||= b; } if (!any) return pts;
+    const out = []; let i = 0, prev = -1, kept = 0; /* prev: where the last way round ended; kept: the points in out before anything of this stretch */
+    while (i <= n) { if (!bad[i]) { out.push(q[i++]); continue; }
+      // the stretch: from the last clear point some metres before it to the first clear point after it that is followed by 14 m in the clear
+      let e = i; for (let k = i, free = 0; k <= n; k++) { if (bad[k]) { e = k; free = 0; } else if (++free > 7) break; }
+      let s0 = Math.max(0, i - 3), e0 = Math.min(n, e + 3); while (s0 > 0 && built(q[s0][0], q[s0][1], 2.4) && i - s0 < 12) s0--; while (e0 < n && built(q[e0][0], q[e0][1], 2.4) && e0 - e < 12) e0++;
+      if (s0 <= prev) s0 = Math.max(prev, 0); for (let k = i - 1; k >= s0 && k > prev; k--) out.pop(); if (s0 === prev) out.pop();
+      const w = around(q[s0], q[e0]); if (w) out.push(...w); else for (let k = s0; k <= e0; k++) out.push(q[k]); prev = e0; i = e0 + 1; }
+    // the points that lie on one straight line are dropped again
+    const lean = [out[0]]; for (let k = 1; k < out.length - 1; k++) { const a = lean.at(-1), b = out[k], c = out[k + 1], l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; if (Math.hypot(b[0] - a[0], b[1] - a[1]) < .3) continue; if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / l > .05 || Math.hypot(b[0] - a[0], b[1] - a[1]) > 60) lean.push(b); } lean.push(out.at(-1));
+    return lean;
+  }
   // A polyline with running lengths; ptAt gives the point and heading at a distance along it, going straight on past either end.
   function poly(pts, sd, ed) {
     const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
@@ -251,7 +310,7 @@ window.Moves = (() => {
         if (r && r.len < d * 1.3 + 60 && r.len - r.off > d * .5 && aside(r.pts, p, q) < Math.max(180, d * .3)) { parts.push(r.pts); any += d; } else parts.push(null);
       }
       if (any > tot * .3) { pts = [a]; parts.forEach((r, i) => { if (r) pts.push(...r.slice(1)); else pts.push(stops[i + 1]); }); onRoad = any > tot * .6; } else pts = curve(stops);
-    } else if (D > 150 && mode !== 'rout') {
+    } else if (D > 150 && mode !== 'rout' && o.road !== 0) { // "road": 0 on a move: across country, whatever roads there are
       const through = town && D > 250 && (inPoly(town, a[0], a[1]) || inPoly(town, b[0], b[1]) || hits(a, b, town)), r = D > 500 || through ? route(a, b, through ? 350 : march ? clamp(D * .3, 250, 600) : 250) : null;
       if (r && r.len < D * (through ? 1.9 : 1.4) + (through ? 150 : 0) && r.len - r.off > D * .4) { pts = r.pts; onRoad = true; }
     }
@@ -272,6 +331,8 @@ window.Moves = (() => {
     }
     // A line that changes its front does it as a wheel on one flank, before or after it goes forward.
     let W = null; if (mode === 'line' && !guns) { W = wheel(A, B, a, b, D); if (W) { const p = W.first ? W.to : a, q = W.first ? b : W.to; pts = stops.length > 2 && !o.road ? curve([p, ...stops.slice(1, -1), q]) : onRoad ? [p, ...pts.slice(1, -1), q] : sidestep(p, q, (o.blocks || []).filter(q => q.open)); } }
+    // A column, and a crowd streaming back, keeps to the streets and goes round buildings.
+    if (mode !== 'line') pts = skirt(pts);
     // Finer pieces, so that woods and slopes can slow the right stretch.
     const fine = [pts[0]]; for (let i = 1; i < pts.length; i++) { const n = Math.ceil(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) / 60); for (let j = 1; j <= n; j++) fine.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * j / n, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * j / n]); }
     const P = poly(fine), S = P.S, cst = [0];
