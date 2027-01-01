@@ -5,14 +5,14 @@
 // What happens where in the battles: the acted scenes of the stories that belong to one of their steps, and other people's accounts of the same step that have a place of their own.
 // {id: the scene, story, stop, eye, name, x, z, lo, to}. AT: scenes whose stop shows no battle, or which belong to another step than their stop.
 window.Happens = (() => {
-  const AT = {house: ['k2', 5], welcome: ['w1', 4]}; let all = null;
+  const AT = {house: ['k2', 5], welcome: ['w1', 4], cut: null}; /* cut happens on the same bridge as the scene called bridge, so it is only in the story */ let all = null;
   // where the scene is at its middle: what its first camera looks at then
   const spot = (id, at) => { const S = window.SCENES?.[id], l = S && (S.cams.main || Object.values(S.cams)[0]); if (!l) return null; const c = (l.filter(k => k[0] <= at).pop() || l[0])[1]; if (c.at) return [...c.at, c.yaw]; let p = null;
     const t = [...S.people || [], ...S.wagons || []].find(p => p.id === c.on).track.map(k => [k[0], p = k[1] || p]); let i = 0; while (i < t.length - 1 && t[i + 1][0] <= at) i++; const u = t[i], v = t[i + 1] || u, f = v === u ? 0 : Math.max(0, (at - u[0]) / (v[0] - u[0])); return [u[1][0] + (v[1][0] - u[1][0]) * f, u[1][1] + (v[1][1] - u[1][1]) * f, c.yaw]; };
   const list = () => {
     const m = {};
     for (const st of window.STORIES || []) st.stops.forEach((s, stop) => [s, ...s.eyes || []].forEach((e, n) => {
-      const b = e.scene && (AT[e.scene.id] || s.battle); if (!b) return; const l = m[b.join(':')] ||= [], id = e.scene.id, lo = Math.max(0, Math.min(...e.scene.cues.map(c => c[1]))), had = l.find(q => q.id === id);
+      const b = e.scene && (e.scene.id in AT ? AT[e.scene.id] : s.battle); if (!b) return; const l = m[b.join(':')] ||= [], id = e.scene.id, lo = Math.max(0, Math.min(...e.scene.cues.map(c => c[1]))), had = l.find(q => q.id === id);
       if (had) { if (n === 0) { had.lo = Math.min(had.lo, lo); had.to = Math.max(had.to, e.scene.to); } return; }
       if (window.SCENES?.[id]) l.push({id, story: st.id, stop, eye: n - 1, name: e.t, lo, to: e.scene.to});
     }));
@@ -90,7 +90,7 @@ function cue() {
 }
 const acted = () => { const a = ctx.land()?.on && ctx.land().acted, s = on && story && stop(); return a && a.on && s && s.scene && a.t < s.scene.to - .5; };
 function regard(i) { // somebody else's account of the same moment, or the same again
-  const was = auto, held = paused, voice = reading; quiet(); eye = i; kick++; fresh = true; loose = false; piece = 0; spent = seen = 0; t0 = 0; seenAt = performance.now(); paused = false; paint(); if (was || held) play(); else if (!mute && !broken && window.speechSynthesis) read(); $('stext').querySelector(`[data-eye="${i}"]`)?.focus({preventScroll: true});
+  const was = auto, held = paused, voice = reading; quiet(); eye = i; if (put3 && stop().scene) ctx.land()?.lit(stop().hour); kick++; fresh = true; loose = false; piece = 0; spent = seen = 0; t0 = 0; seenAt = performance.now(); paused = false; paint(); if (was || held) play(); else if (!mute && !broken && window.speechSynthesis) read(); $('stext').querySelector(`[data-eye="${i}"]`)?.focus({preventScroll: true});
 }
 
 // ---- reading aloud ----
@@ -163,11 +163,22 @@ function beyond() {
     const p = g.getImageData(0, 0, w, h), d = p.data, v = new Float32Array(w * h); for (let k = 0; k < w * h; k++) v[k] = (d[k * 4] * 256 + d[k * 4 + 1]) / 10 - 100;
     const H = (x, y) => v[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const sx = (H(x + 1, y) - H(x - 1, y)) / 400, sy = (H(x, y + 1) - H(x, y - 1)) / 400, l = 1 + Math.max(-.26, Math.min(.12, (sx + sy) * 1.1)), k = (y * w + x) * 4; d[k] = 197 * l; d[k + 1] = 199 * l; d[k + 2] = 189 * l; d[k + 3] = 255; }
-    g.putImageData(p, 0, 0); L.imageOverlay(c.toDataURL(), FAR, {pane: 'beyond'}).addTo(hills);
+    g.putImageData(p, 0, 0); beyond.c = c; beyond.done?.(); L.imageOverlay(c.toDataURL(), FAR, {pane: 'beyond'}).addTo(hills);
   }; i.src = 'ridges.png';
 }
 const far = () => { const w = map.getZoom() < 12.2; w ? towns.addTo(map) : towns.remove(); map.getContainer().classList.toggle('wide', w); };
 const inB = p => ctx.B.contains(p);
+// Beside a scene that is one moment of a long road: a small map of the whole of it. way: 1 at the stop asks for it; the gold spot is where the scene is.
+const mini = document.createElement('canvas'); mini.id = 'sway'; mini.hidden = true; mini.setAttribute('role', 'img'); $('stage').append(mini);
+function way(s) {
+  mini.hidden = !(s && s.way && s.scene && s.route && ctx.land()?.on); if (mini.hidden) return; const W = 250, H = 190, R = Math.min(2, devicePixelRatio || 1), g = mini.getContext('2d'); mini.width = W * R; mini.height = H * R; mini.setAttribute('aria-label', 'A small map of the whole way. The gold spot is where this scene is.');
+  mini.style.left = (ctx.view().l || 0) + 16 + 'px'; const here = s.way.length ? s.way : s.at, my = a => Math.log(Math.tan(Math.PI / 4 + a * Math.PI / 360)) * 180 / Math.PI, pts = [...s.route, ...s.sure || [], here].filter(p => p[1] > -79.2 && p[0] < 39.75), xs = pts.map(p => p[1]), ys = pts.map(p => my(p[0])), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - 60) / Math.max(.05, x1 - x0), (H - 52) / Math.max(.05, y1 - y0)), X = o => W / 2 + (o - (x0 + x1) / 2) * k, Y = a => H / 2 + 6 - (my(a) - (y0 + y1) / 2) * k;
+  const paint = () => { g.setTransform(R, 0, 0, R, 0, 0); g.fillStyle = '#c5c7bd'; g.fillRect(0, 0, W, H); const a = beyond.c; if (a) g.drawImage(a, X(FAR[0][1]), Y(FAR[1][0]), X(FAR[1][1]) - X(FAR[0][1]), Y(FAR[0][0]) - Y(FAR[1][0])); g.lineCap = g.lineJoin = 'round';
+    for (const [r, dash] of [[s.route, s.guess], [s.sure, false]]) if (r) for (const [c, w] of [['#f6f6ec', 6], ['#6b2d73', 3]]) { g.beginPath(); r.forEach((p, i) => i ? g.lineTo(X(p[1]), Y(p[0])) : g.moveTo(X(p[1]), Y(p[0]))); g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash && w < 6 ? [1, 6] : []); g.stroke(); } g.setLineDash([]);
+    g.font = '600 12px "Public Sans", sans-serif'; g.textBaseline = 'middle'; const put = []; for (const [n, a, o] of [...TOWNS].sort((a, b) => (b[0] === 'Winchester') - (a[0] === 'Winchester'))) { const x = X(o), y = Y(a), w = g.measureText(n).width, l = x + 6 + w > W - 4 ? x - 6 - w : x + 6; if (x < 4 || x > W - 4 || y < 8 || y > H - 8 || l < 3 || put.some(q => l < q[0] + q[2] + 3 && l + w > q[0] - 3 && Math.abs(y - q[1]) < 14)) continue; put.push([l, y, w]); g.fillStyle = '#14191c'; g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); g.strokeStyle = '#f1f1e6'; g.lineWidth = 3; g.strokeText(n, l, y); g.fillText(n, l, y); }
+    g.beginPath(); g.arc(X(here[1]), Y(here[0]), 6.5, 0, 7); g.fillStyle = '#d9a514'; g.strokeStyle = '#14191c'; g.lineWidth = 2; g.fill(); g.stroke(); };
+  paint(); if (!beyond.c) { beyond.done = paint; if (!hills) { beyond(); hills.remove(); } }
+}
 function draw(s) {
   trail.clearLayers(); trail.addTo(map); const o = {renderer: ctx.arrowsR, interactive: false, lineCap: 'round'}, dash = s.guess ? '2 11' : null;
   const line = (r, d) => { if (r?.length > 1) { L.polyline(r, {...o, color: '#f6f6ec', weight: 9, opacity: .85}).addTo(trail); L.polyline(r, {...o, color: '#6b2d73', weight: 5, dashArray: d}).addTo(trail); } };
@@ -190,14 +201,14 @@ async function go(i) {
   over = false;
   const was = auto, held = paused; quiet(); eye = -1; fresh = false; loose = false; seen = 0; paused = held; ended = false; piece = 0; spent = 0; t0 = 0;
   const my = ++me, land = ctx.land(); if (put3 && !land?.on) flat = true; else if (land?.on) flat = false; // a 3D view the person closed stays closed until they open it
-  put3 = false; at = i; list = false; const s = stop(), v = s.view || {}; ctx.stop(); ctx.closeTip(); ctx.unpicture(); paint();
+  put3 = false; way(null); at = i; list = false; const s = stop(), v = s.view || {}; ctx.stop(); ctx.closeTip(); ctx.unpicture(); paint();
   if (s.battle) ctx.battle(...s.battle, s.scene ? {still: true} : was || held ? {hold: true, over: told(s) * 550} : null); else { ctx.date(ctx.num(s.day)); ctx.hot(s.show || ctx.PLACES.filter(p => map.distance(p.at, s.at) < 130).map(p => p.id)); }
   draw(s); if (was) play();
   if (!v.map && !flat && !go.no3) {
     const up = await ctx.three(true); if (my !== me) return late(); if (!up) go.no3 = true;
   } else if (ctx.land()?.on) { await ctx.three(false); if (my !== me) return; }
   if (ctx.land()?.on) { put3 = true; if (s.scene) ctx.land().lit(s.hour); else ctx.land().visit(s.at, v, s.hour); } else onMap(s);
-  landed = my; landedAt = seenAt = performance.now();
+  way(s); landed = my; landedAt = seenAt = performance.now();
 }
 // A 3D view that finished loading after the person had moved on.
 function late() { if (on ? stop()?.view?.map : saved3 === false) ctx.three(false); }
@@ -209,7 +220,7 @@ function begin(s, playing, i = 0, alone = false) {
   quiet(); on = true; story = s; put3 = false; flat = false; paused = false; auto = !!playing; solo = alone; go(i); $('stext').querySelector('h2').focus({preventScroll: true});
 }
 function clear() {
-  quiet(); me++; on = list = paused = ended = false; story = null; put3 = false; const b = ctx.bt(); if (b) { b.slow = 1; b.hold = undefined; } paint(); if (!saved) return null; const o = saved; saved = null;
+  quiet(); way(null); me++; on = list = paused = ended = false; story = null; put3 = false; const b = ctx.bt(); if (b) { b.slow = 1; b.hold = undefined; } paint(); if (!saved) return null; const o = saved; saved = null;
   map.off('zoomend', far); trail.remove(); towns.remove(); map.getContainer().classList.remove('wide'); hills?.remove(); ctx.unpicture(); ctx.closeTip(); map.stop(); return o;
 }
 const bounds = () => { map.setMinZoom(11); map.setMaxBounds(ctx.B.pad(.12)); };
