@@ -124,6 +124,8 @@ function shot(name) { const l = S.cams[name] || S.cams.main; let i = 0; while (i
 
 // Called before each picture. c, from the story: {id, cam, key: changes when the scene is to begin again or be seen anew, lo, hi: the scene's clock must be between them now, run}
 function tick(dt, now, c) {
+  // In a battle the scene goes on by itself, whoever is looking: land.js says which second it is. The camera stays in the user's hand.
+  if (c && c.live) { if (!S || S.id !== c.id) { set(c.id); if (!S) return null; K.dissolve(); t = c.t; } key = c.key; cue = c; hand = false; const t0 = t; t = force ?? c.t; clock += dt; was = clamp(t - t0, 0, .5); waits = c.done; return null; }
   if (!c) { if (S) end(); was = 0; return null; } if (!S || S.id !== c.id) { set(c.id); if (!S) return null; t = c.lo; key = null; }
   if (key !== c.key) { key = c.key; hand = true; if (c.fresh || Math.abs(t - c.lo) > 4) { if (Math.abs(t - c.lo) > 1) K.dissolve(); t = c.lo; } }
   if (calm) { was = 0; t = c.hi - .1; clock = 0; } else { const dt_ = c.run ? dt : 0; clock += dt_; const t0 = t; if (t < c.lo - 12 || t > c.hi + 12) t = c.lo; else if (c.run) t = Math.max(t, Math.min(c.hi, t + dt_ * (t < c.lo ? 1 + Math.min(1.4, (c.lo - t) / 2.5) : 1))); was = Math.max(0, t - t0); if (was > .5) was = 0; }
@@ -132,5 +134,5 @@ function tick(dt, now, c) {
 }
 function draw() { if (!S) return; drawing = true; try { for (const a of S.bodies || []) body(a); for (const a of S.people || []) people(a); for (const w of S.wagons || []) wagon(w); for (const g of S.guns || []) gun(g); for (const f of S.fires || []) burn(f); flags(); settle(); } finally { drawing = false; plain(); } }
 function labels(add) { for (const a of tags) { const d = Math.hypot(a.x - cam.position.x, a.z - cam.position.z), low = a.act === 'lain' || a.act === 'dead' || /^(fall|sink|spin|knees)/.test(a.act || ''); add(a.el, a.x || 0, (a.y || 0) + (a.k === 'uc' || a.k === 'cc' ? 3.0 : low ? 1.0 : 2.15), a.z || 0, -2, a.x != null && d < 130 && t >= (a.from ?? -1e9) && t <= (a.to ?? 1e9) && !(t > (a.hush ?? 1e9)), {must: true}); } }
-return {tick, draw, labels, end, hides: id => !!S && !!S.hide?.includes(id), letgo() { const h = hand && !!S; hand = false; return h; }, get on() { return !!S; }, get id() { return S?.id; }, get hour() { return S?.hour; }, get held() { return hand && !!S; }, get t() { return t; }, set force(v) { force = v; }, /* for the tests: holds the scene at one second */ get clock() { return clock; }, get drawing() { return drawing; }, get who() { return S?.who; }};
+return {tick, draw, labels, end, hides: id => !!S && !!S.hide?.includes(id), letgo() { const h = hand && !!S; hand = false; return h; }, get on() { return !!S; }, get id() { return S?.id; }, get hour() { return S?.hour; }, get held() { return hand && !!S; }, get live() { return !!S && !!cue?.live; }, get t() { return t; }, set force(v) { force = v; }, /* for the tests: holds the scene at one second */ get clock() { return clock; }, get drawing() { return drawing; }, get who() { return S?.who; }};
 };

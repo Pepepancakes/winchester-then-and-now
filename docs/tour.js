@@ -2,6 +2,25 @@
 // (window.STORIES ||= []).push({id, name, blurb, stops: [{t, x, day, battle: [event, step], at, view: {stand: azimuth} | {dist, pitch, yaw, fixed: keep this view when the story plays by itself} | {map: zoom}, hour, route, guess, sure: a solid documented line, pic, show: [place ids to label], q: {q, by, who, d, f}, s: [keys or [title, url]]}]})
 // A stop may be acted out in 3D (scene.js): scene: {id, cam, cues: [[words in the sentence at which it happens ('' the start, 'q' the quotation), second of the scene], ...], to: where the scene's clock stops}.
 // eye: whose account the stop itself is, eyes: [{name, t, x, q, s, scene}] the same moment as others lived it. Choosing one reads that account and shows it from there.
+// What happens where in the battles: the acted scenes of the stories that belong to one of their steps, and other people's accounts of the same step that have a place of their own.
+// {id: the scene, story, stop, eye, name, x, z, lo, to}. AT: scenes whose stop shows no battle, or which belong to another step than their stop.
+window.Happens = (() => {
+  const AT = {house: ['k2', 5], welcome: ['w1', 4]}; let all = null;
+  // where the scene is at its middle: what its first camera looks at then
+  const spot = (id, at) => { const S = window.SCENES?.[id], l = S && (S.cams.main || Object.values(S.cams)[0]); if (!l) return null; const c = (l.filter(k => k[0] <= at).pop() || l[0])[1]; if (c.at) return [...c.at, c.yaw]; let p = null;
+    const t = [...S.people || [], ...S.wagons || []].find(p => p.id === c.on).track.map(k => [k[0], p = k[1] || p]); let i = 0; while (i < t.length - 1 && t[i + 1][0] <= at) i++; const u = t[i], v = t[i + 1] || u, f = v === u ? 0 : Math.max(0, (at - u[0]) / (v[0] - u[0])); return [u[1][0] + (v[1][0] - u[1][0]) * f, u[1][1] + (v[1][1] - u[1][1]) * f, c.yaw]; };
+  const list = () => {
+    const m = {};
+    for (const st of window.STORIES || []) st.stops.forEach((s, stop) => [s, ...s.eyes || []].forEach((e, n) => {
+      const b = e.scene && (AT[e.scene.id] || s.battle); if (!b) return; const l = m[b.join(':')] ||= [], id = e.scene.id, lo = Math.max(0, Math.min(...e.scene.cues.map(c => c[1]))), had = l.find(q => q.id === id);
+      if (had) { if (n === 0) { had.lo = Math.min(had.lo, lo); had.to = Math.max(had.to, e.scene.to); } return; }
+      if (window.SCENES?.[id]) l.push({id, story: st.id, stop, eye: n - 1, name: e.t, lo, to: e.scene.to});
+    }));
+    for (const l of Object.values(m)) for (const q of l) [q.x, q.z, q.yaw] = spot(q.id, (q.lo + q.to) / 2);
+    return m;
+  };
+  return (id, i) => (all ||= list())[id + ':' + i] || [];
+})();
 function Tour(ctx) {
 const {$, esc, map, calm, PICS, SRC} = ctx, el = $('story'), btn = $('stories'), stories = () => window.STORIES || [], MAIN = () => stories().find(s => s.id === 'winchester') || stories()[0];
 const TRI = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1l12 7-12 7z"/></svg>';
@@ -10,6 +29,7 @@ let on = false, story = null, at = 0, list = false, saved = null, me = 0; // me 
 let put3 = false, flat = false, broken = false, reading = null, timer = 0;
 // Playing hands-free: auto while it runs, paused while it waits for the person, ended on the closing page. piece is the sentence being read, run goes up whenever the playing is interrupted.
 let auto = false, paused = false, ended = false, mute = false, piece = 0, run = 0, poll = 0, clock = 0, t0 = 0, spent = 0, landed = -1, landedAt = 0;
+let solo = false, over = false; // solo: come from a battle to see one scene; over: it has been told
 let eye = -1, kick = 0, fresh = false, loose = false, seen = 0, seenAt = 0; // eye: whose account is on; kick goes up when the scene is to be taken up again; loose: the person has moved the view away from it; seen: seconds of the account gone by, without a voice, at the moment seenAt
 const trail = L.layerGroup(), base = () => story.stops[at], stop = () => { const s = base(), e = s.eyes?.[eye]; return e ? e.as ||= {...s, route: null, pic: null, q: null, s: s.s, ...e, eyes: null} : s; };
 
@@ -27,7 +47,7 @@ function paint() {
     $('stext').innerHTML = `<button id="sx" data-x="leave">Leave</button><div class="date">${esc(story.name)}</div><h2 tabindex="-1">${main ? 'The end of the tour' : 'The end of this story'}</h2><p>${main ? 'That was the whole war in Winchester in one sitting. The other stories go deeper into four parts of it.' : 'The other stories are below.'}</p><div class="date">Go deeper</div>${rows(s => s !== story)}<button class="again" data-play="${stories().indexOf(story)}">Play this one again</button>`;
   } else {
     const s = stop(), n = story.stops.length, q = s.q;
-    $('stext').innerHTML = `<button id="sx" data-x="leave">Leave</button><div class="date">${esc(story.name)}, stop ${at + 1} of ${n}</div><h2 tabindex="-1">${esc(s.t)}</h2>${loose ? again() : ''}${strip()}<p>${esc(s.x)}</p>${loose ? '' : again()}${s.pic && PICS[s.pic] ? ctx.thumb([s.pic, PICS[s.pic]]) : ''}${q ? `<figure class="say" id="squote"><blockquote>“${esc(q.q)}”</blockquote><figcaption><b>${esc(q.by)}</b>${[q.who, q.d].filter(Boolean).map(v => ', ' + esc(v)).join('')}</figcaption></figure>` : ''}${s.route && s.guess ? '<p class="note">The dashed route is a best guess.</p>' : ''}${links(s.s)}`;
+    $('stext').innerHTML = `<button id="sx" data-x="leave">${solo ? 'Back to the battle' : 'Leave'}</button><div class="date">${esc(story.name)}, stop ${at + 1} of ${n}</div><h2 tabindex="-1">${esc(s.t)}</h2>${over ? '<button class="redo back" data-x="leave">Back to the battle</button>' : ''}${loose ? again() : ''}${strip()}<p>${esc(s.x)}</p>${loose ? '' : again()}${s.pic && PICS[s.pic] ? ctx.thumb([s.pic, PICS[s.pic]]) : ''}${q ? `<figure class="say" id="squote"><blockquote>“${esc(q.q)}”</blockquote><figcaption><b>${esc(q.by)}</b>${[q.who, q.d].filter(Boolean).map(v => ', ' + esc(v)).join('')}</figcaption></figure>` : ''}${s.route && s.guess ? '<p class="note">The dashed route is a best guess.</p>' : ''}${links(s.s)}`;
     $('sback').disabled = !at; $('snext').textContent = at === n - 1 ? 'Finish' : 'Next'; mark();
   }
   $('stext').scrollTop = 0; keys();
@@ -106,6 +126,7 @@ function play(from = 0) {
   quiet(); auto = true; paused = false; ended = false; piece = from; const my = run, s = stop(), fine = () => auto && my === run; keys();
   clock = setInterval(mark, 1000);
   const on2 = () => {
+    if (solo && !(eye < 0 && story.stops[at + 1]?.scene?.id === base().scene?.id)) { const n = told(stop()); quiet(); paused = false; over = true; seen = n; seenAt = performance.now(); paint(); return; } // a visit from a battle ends with its scene
     if (at + 1 < story.stops.length) go(at + 1); else { quiet(); ended = true; paint(); $('stext').querySelector('h2').focus({preventScroll: true}); }
   };
   // The troops get a little time to finish their move, then comes a short breath.
@@ -166,6 +187,7 @@ function onMap(s) {
 // ---- moving from stop to stop ----
 // A story that is playing goes on playing from the new stop, and a paused one stays paused there.
 async function go(i) {
+  over = false;
   const was = auto, held = paused; quiet(); eye = -1; fresh = false; loose = false; seen = 0; paused = held; ended = false; piece = 0; spent = 0; t0 = 0;
   const my = ++me, land = ctx.land(); if (put3 && !land?.on) flat = true; else if (land?.on) flat = false; // a 3D view the person closed stays closed until they open it
   put3 = false; at = i; list = false; const s = stop(), v = s.view || {}; ctx.stop(); ctx.closeTip(); ctx.unpicture(); paint();
@@ -180,9 +202,11 @@ async function go(i) {
 // A 3D view that finished loading after the person had moved on.
 function late() { if (on ? stop()?.view?.map : saved3 === false) ctx.three(false); }
 let saved3 = null;
-function begin(s, playing) {
+// From a battle to the people in it: one scene, told and acted, and then back.
+function visit(e) { const s = (window.STORIES || []).find(s => s.id === e.story); if (!s) return; begin(s, true, e.stop, true); if (e.eye >= 0) regard(e.eye); }
+function begin(s, playing, i = 0, alone = false) {
   if (!saved) { ctx.stop(); saved = {page: ctx.save(), pose: ctx.land()?.on ? ctx.land().pose() : null}; saved3 = !!saved.pose; map.on('zoomend', far); }
-  quiet(); on = true; story = s; put3 = false; flat = false; paused = false; auto = !!playing; go(0); $('stext').querySelector('h2').focus({preventScroll: true});
+  quiet(); on = true; story = s; put3 = false; flat = false; paused = false; auto = !!playing; solo = alone; go(i); $('stext').querySelector('h2').focus({preventScroll: true});
 }
 function clear() {
   quiet(); me++; on = list = paused = ended = false; story = null; put3 = false; const b = ctx.bt(); if (b) { b.slow = 1; b.hold = undefined; } paint(); if (!saved) return null; const o = saved; saved = null;
@@ -209,13 +233,13 @@ el.onclick = e => {
   else if (b.dataset.x === 'leave') leave(); else if (b.dataset.x === 'close') shut();
   else if (b.dataset.eye) regard(+b.dataset.eye); else if (b.dataset.redo) { if (loose) { kick++; fresh = false; loose = false; redo(); } else regard(eye); }
   else if (b.dataset.pic) ctx.showPic(b.dataset.pic);
-  else if (b.id === 'sback') go(at - 1); else if (b.id === 'snext') forward();
+  else if (b.id === 'sback') { solo = false; go(at - 1); } else if (b.id === 'snext') forward();
   else if (b.id === 'sread') { const was = reading && !auto; quiet(); if (!was) read(); }
   else if (b.id === 'splay') toggle();
   else if (b.id === 'svoice') { mute = !mute; if (auto) { const p = piece; if (t0) spent += (performance.now() - t0) / 1000; play(p); } else keys(); }
 };
 const redo = () => { const o = $('stext'); o.querySelector('.redo')?.remove(); o.querySelector(loose ? 'h2' : 'p')?.insertAdjacentHTML('afterend', again()); }; // the way back stands at the top, where it is seen at once
-const forward = () => { if (at + 1 < story.stops.length) return go(at + 1); quiet(); paused = false; ended = true; paint(); $('stext').querySelector('h2').focus({preventScroll: true}); };
+const forward = () => { solo = false; if (at + 1 < story.stops.length) return go(at + 1); quiet(); paused = false; ended = true; paint(); $('stext').querySelector('h2').focus({preventScroll: true}); };
 const shut = () => { if (story) { list = false; paint(); } else { on = list = false; paint(); btn.focus({preventScroll: true}); } };
 btn.onclick = () => { if (on && list) return shut(); rest(); ctx.stop(); ctx.hush(); on = list = true; paint(); $('stext').querySelector('h2').focus({preventScroll: true}); };
 // The one button that starts the whole show, from wherever the page is.
@@ -231,5 +255,5 @@ addEventListener('keydown', e => {
 // A button inside the panel that has the focus must not also be pressed by the space bar that paused the story.
 addEventListener('keyup', e => { if (e.key === ' ' && mine(e) && el.contains(e.target)) e.preventDefault(); }, true);
 btn.hidden = $('showgo').hidden = !stories().length;
-return {get on() { return on && !!story; }, quit, get at() { return at; }, get reading() { return !!reading; }, get auto() { return auto; }, get paused() { return paused; }, get ended() { return ended; }, get cue() { return cue(); }, get eye() { return eye; }, get piece() { return piece; }, letgo() { if (on && story && !list && !ended && landed === me && stop().scene) { loose = true; redo(); } }};
+return {get on() { return on && !!story; }, quit, visit, get at() { return at; }, get reading() { return !!reading; }, get auto() { return auto; }, get paused() { return paused; }, get ended() { return ended; }, get cue() { return cue(); }, get eye() { return eye; }, get piece() { return piece; }, letgo() { if (on && story && !list && !ended && landed === me && stop().scene) { loose = true; redo(); } }};
 }
