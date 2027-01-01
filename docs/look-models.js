@@ -216,9 +216,14 @@ function soldierClips() {
 
 // The mesh of a soldier at one of three details. u: Union (dark blue sack coat, sky-blue trousers, forage cap) or Confederate (short gray or butternut jacket, slouch hat).
 // O: people who are not in the ranks, for the acted stories (scene.js): {coat, legs, felt, shirt, apron, skirt, bonnet}. They carry nothing, which their part number (3, no kit) sees to.
+// Hair worn long: full on top, over the ears and down to the collar at the back (Col. Mulligan, after his photograph, loc.gov/item/2018669111). Without top, only what shows under a cap.
+function locks(b, o, hy, hz, top, c) { const sd = (a, e) => [a, e, e - 1];
+  if (top) { b.pipe([[0, 1.66 + hy, .032 + hz, .092, .096], [0, 1.715 + hy, .012 + hz, .093, .1, 0, 1, 0, 1], [0, 1.768 + hy, .008 + hz, .076, .09, 0, 1, 0, 1], [0, 1.788 + hy, .012 + hz, .048, .06]], sd(10, 7), {...o, c, ends: 3}); b.pipe([[.03, 1.725 + hy, -.082 + hz, .03, .018], [.0, 1.772 + hy, -.068 + hz, .045, .026, 0, 1, 0, 1], [-.055, 1.755 + hy, -.05 + hz, .035, .03]], sd(6, 4), {...o, c, ends: 3, d: 1}); }
+  b.pipe([[0, 1.68 + hy, .036 + hz, .088, .088], [0, 1.6 + hy, .05 + hz, .1, .082, 0, 1, 0, 1], [0, 1.53 + hy, .06 + hz, .106, .07, 0, 1, 0, 1], [0, 1.492 + hy, .064 + hz, .085, .048]], sd(10, 7), {...o, c, ends: 3});
+  for (const s of [-1, 1]) b.pipe([[s * .084, 1.69 + hy, -.012 + hz, .018, .03], [s * .098, 1.63 + hy, -.006 + hz, .026, .042, 0, 1, 0, 1], [s * .1, 1.56 + hy, .012 + hz, .028, .04, 0, 1, 0, 1], [s * .094, 1.5 + hy, .03 + hz, .012, .02]], sd(6, 4), {...o, c, ends: 3, d: 1}); }
 function soldier(u, d, O) {
-  const b = Build(d), B = man.B, sd = (a, c, e) => [a, c, e], coat = O ? O.coat : u ? '#1c2742' : '#74736f', legs = O ? O.legs || O.coat : u ? '#6c86a9' : '#756c60', lg = u || O ? 3 : 7, cap = u ? '#19223b' : '#72706b', felt = O ? O.felt || '#2b2724' : u ? '#27231f' : '#5e5040', leather = '#1e1b18', skinC = O?.skin || '#c59c7d', hair = O?.hair || '#3d2c1e', wood = '#5b3d26', steel = '#a3a39d';
-  const cl = u ? 3 : 1, kepi = O ? .0005 : u ? .82 : .3, pack = u ? .3 : .1, hem = O ? O.long || .77 : u ? .77 : .9;
+  const b = Build(d), B = man.B, sd = (a, c, e) => [a, c, e], coat = O ? O.coat : u ? '#1c2742' : '#74736f', legs = O ? O.legs || O.coat : u ? '#6c86a9' : '#756c60', lg = O?.locks ? 0 : u || O ? 3 : 7, cap = u ? '#19223b' : '#72706b', felt = O ? O.felt || '#2b2724' : u ? '#27231f' : '#5e5040', leather = '#1e1b18', skinC = O?.skin || '#c59c7d', hair = O?.hair || '#3d2c1e', wood = '#5b3d26', steel = '#a3a39d';
+  const cl = O?.locks ? 0 : u ? 3 : 1, kepi = O ? .0005 : u ? .82 : .3, pack = u ? .3 : .1, hem = O ? O.long || .77 : u ? .77 : .9;
   for (const [s, k] of [[-1, 'L'], [1, 'R']]) { const x = s * .095;
     b.pipe([[x, .95, 0, .1, .108, .55, .9, B.pel], [x, .84, 0, .097, .102, 0, .95, B.pel, 1], [x, .66, 0, .084, .09, 0, 1, 0, 0], [x, .49, 0, .07, .076, .5, 1, B['sh' + k]]], sd(8, 5, 3), {c: legs, bone: B['th' + k], dye: lg});
     b.pipe([[x, .49, 0, .07, .076, .5, 1, B['th' + k]], [x, .34, .012, .068, .074, 0, 1, 0, 0], [x, d > 1 ? .02 : .13, 0, .058, .062, 0, d > 1 ? .45 : .92], [x, .09, 0, .062, .066, 0, .8, 0, 0]], sd(8, 5, 3), {c: legs, bone: B['sh' + k], dye: lg});
@@ -229,6 +234,7 @@ function soldier(u, d, O) {
   }
   // the coat: a loose sack coat to the thigh, or a jacket that stops at the belt
   b.pipe([[0, hem, 0, u ? .205 : .19, u ? .155 : .14, 0, .82, B.pel], [0, .9, 0, .192, .145, 0, .9, B.pel, u ? 1 : -1], [0, 1.03, 0, .176, .128, .5, .95, B.pel], [0, 1.18, -.005, .19, .132, 0, 1, 0, 0], [0, 1.33, -.008, .205, .138], [0, 1.43, 0, .2, .118, 0, 1, 0, 1], [0, 1.475, .004, .085, .08]], sd(10, 6, 4), {c: coat, bone: B.tor, dye: cl, ends: d > 1 ? 2 : 0});
+  if (O?.locks) b.pipe([[0, .9, 0, .2, .152, 0, 1, B.pel], [0, .945, 0, .193, .148, 0, 1, B.pel]], sd(10, 5, 0), {c: leather, bone: B.pel, d: 1});
   if (!O) b.pipe([[0, 1.0, 0, .183, .134, .5, 1, B.pel], [0, 1.05, 0, .182, .133, .5, 1, B.pel]], sd(10, 5, 0), {c: leather, bone: B.tor, d: 1}); if (!O) b.box([0, 1.025, -.136], [.055, .04, .012], {c: '#b3903f', bone: B.tor, d: 0, gloss: .6});
   // brass buttons down the front (four on a sack coat, seven on a jacket), a brass badge on the cap, and an officer's shoulder straps
   if (!O) { const n = u ? 4 : 7, y0 = 1.09, y1 = 1.4; for (let i = 0; i < n; i++) { const y = y0 + (y1 - y0) * i / (n - 1), z = -(.124 + .016 * sm(1.03, 1.33, y)) - .006; b.box([0, y, z], [.02, .02, .012], {c: '#d0a94e', bone: B.tor, d: 0, gloss: .9}); } }
@@ -239,7 +245,7 @@ function soldier(u, d, O) {
   b.pipe([[0, 1.5, -.012, .04, .046, 0, .85], [0, 1.545, -.016, .061, .07, 0, .95], [0, 1.6, -.013, .072, .087, 0, 1, 0, 1], [0, 1.665, -.006, .076, .09], [0, 1.725, 0, .066, .08, 0, 1, 0, 1], [0, 1.756, 0, .03, .036, 0, 1, 0, 0]], sd(8, 5, 4), {c: skinC, bone: B.head, dye: 4, ends: 3});
   b.pipe([[0, 1.565, .026, .068, .08], [0, 1.655, .022, .08, .09, 0, 1, 0, 0], [0, 1.735, .012, .068, .08]], 8, {c: hair, bone: B.head, dye: 5, ends: 2, d: 0});
   if (!O?.skirt) b.pipe([[0, 1.495, -.03, .042, .05], [0, 1.555, -.03, .066, .074, 0, 1, 0, 0], [0, 1.6, -.02, .0745, .085]], 8, {c: hair, bone: B.head, dye: 5, vary: 1.45, ends: 1, d: 0});
-  if (!O?.skirt) b.pipe([[0, 1.69, .012, .076, .088], [0, 1.735, .011, .07, .083, 0, 1, 0, 1], [0, 1.766, .01, .036, .046]], 8, {c: hair, bone: B.head, dye: 5, ends: 2}); // the crown, seen when he has his hat off
+  if (O?.locks) locks(b, {bone: B.head}, 0, 0, true, hair); else if (!O?.skirt) b.pipe([[0, 1.69, .012, .076, .088], [0, 1.735, .011, .07, .083, 0, 1, 0, 1], [0, 1.766, .01, .036, .046]], 8, {c: hair, bone: B.head, dye: 5, ends: 2}); // the crown, seen when he has his hat off
   b.box([0, 1.625, -.098], [.026, .05, .03], {c: skinC, bone: B.head, dye: 4, d: 0, tilt: -.25});
   b.pipe([[0, 1.69, -.004, .088, .101], [0, 1.72, -.008, .087, .098, 0, 1, 0, 1], [0, 1.795, -.045, .07, .074]], sd(8, 5, 4), {c: cap, bone: B.head, dye: cl, vary: kepi, ends: 2, role: 7});
   b.pipe([[0, 1.698, -.085, .078, .007], [0, 1.688, -.15, .062, .006, 0, 1, 0, 0], [0, 1.684, -.178, .03, .005]], sd(6, 4, 0), {c: leather, bone: B.head, vary: kepi, ends: 2, ref: [1, 0, 0], d: 1, gloss: .3, role: 7});
@@ -412,11 +418,12 @@ function actClips() {
 // number of the pose in land.js: [clip, goes round (its own moment is given) or runs once, part (1 an officer, 2 a drummer)]
 const ACTS = {33: ['guard'], 34: ['lunge'], 35: ['parry'], 36: ['club'], 37: ['grapple'], 38: ['yield'], 39: ['yieldL'], 42: ['bar'], 43: ['barL'], 44: ['point', 1], 45: ['walkOffL', 1], 46: ['bear'], 47: ['bearL'], 48: ['bearK'], 49: ['tend'], 50: ['lain'], 51: ['lowL'], 52: ['blown'], 53: ['getup'], 54: ['officer', 1], 55: ['drum', 2], 56: ['drumwalkL', 2], 57: ['marchL'], 58: ['quickL'], 59: ['strollL', 3], 60: ['easy', 3], 61: ['urge', 3], 62: ['plead', 3], 63: ['hold', 3], 64: ['runL', 3], 65: ['give', 3], 66: ['ride', 3], 67: ['laid'], 68: ['dig', 3]};
 
+const GREEN = '#3d6135', DARK = '#1f1611';
 function figures({K, LU, share, casters, twin, getQ}) {
   const U = K.U, cam = K.cam, HT = K.HT;
   soldierClips();
   const faces = faceTex(), mk = rig => share(new T.ShaderMaterial({uniforms: {vat: {value: rig.texture()}, faceTex: {value: faces}, headY: {value: rig === horse ? new T.Vector3(2.17, .07, 0) : new T.Vector3(1.5, 0, 0)}, sun: U.sun, sunC: U.sunC, amb: U.amb, fogC: U.fogC, fogD: U.fogD, mist: U.mist}, vertexShader: VERT, fragmentShader: FRAG, side: T.DoubleSide}));
-  const manM = mk(man), FOLK = {v: {coat: '#4a4238', legs: '#5d564a', felt: '#2f2a25', shirt: '#d9d3c4', long: .72}, w: {coat: '#5d5f74', skirt: '#5d5f74', apron: '#d8d2c4', bonnet: '#dcd6c8'}, m: {coat: '#2a2629', skirt: '#2a2629', bonnet: '#1b191b'}, s: {coat: '#74736f', legs: '#5a5d68', felt: '#5e5040', shirt: '#d9d3c4', apron: '#c9beac'}, r: {coat: '#1c1b1d', legs: '#1c1b1d', felt: '#1c1b1d', shirt: '#e8e4da', long: .45}, h: {coat: '#5b4632', legs: '#4d4a44', felt: '#4a3d2e', shirt: '#b9ab90'}, l: {coat: '#6a5a44', legs: '#55524a', felt: '#6b573c', shirt: '#c6baa0', long: .3, skin: '#7a5036', hair: '#1a1512'}, b: {coat: '#7a5a48', skirt: '#7a5a48', apron: '#cfc6b2', bonnet: '#b8603f', skin: '#744a32', hair: '#1a1512'}}, sets = {}, counts = {}, all = [];
+  const manM = mk(man), FOLK = {v: {coat: '#4a4238', legs: '#5d564a', felt: '#2f2a25', shirt: '#d9d3c4', long: .72}, w: {coat: '#5d5f74', skirt: '#5d5f74', apron: '#d8d2c4', bonnet: '#dcd6c8'}, m: {coat: '#2a2629', skirt: '#2a2629', bonnet: '#1b191b'}, s: {coat: '#74736f', legs: '#5a5d68', felt: '#5e5040', shirt: '#d9d3c4', apron: '#c9beac'}, r: {coat: '#1c1b1d', legs: '#1c1b1d', felt: '#1c1b1d', shirt: '#e8e4da', long: .45}, h: {coat: '#5b4632', legs: '#4d4a44', felt: '#4a3d2e', shirt: '#b9ab90'}, q: {coat: GREEN, legs: '#6c86a9', hair: DARK, locks: 1, long: .9}, l: {coat: '#6a5a44', legs: '#55524a', felt: '#6b573c', shirt: '#c6baa0', long: .3, skin: '#7a5036', hair: '#1a1512'}, b: {coat: '#7a5a48', skirt: '#7a5a48', apron: '#cfc6b2', bonnet: '#b8603f', skin: '#744a32', hair: '#1a1512'}}, sets = {}, counts = {}, all = [];
   for (const [k, of] of [['W', 'w'], ['M', 'm']]) FOLK[k] = {...FOLK[of], sit: 1}; // the same two, sitting
   // A man's own number also gives him his face and his beard. A woman or a child gets the nearest number that has neither beard, moustache nor whiskers.
   const smooth = new Map(), shaven = v => { let r = smooth.get(v); if (r != null) return r; for (let i = 0; i < 999; i++) { r = (v + i * .0037) % .996; const f = Math.floor(r * 53.7 % 1 * 8), q = r * 53.7 * 8 % 1; if ((f === 0 || f === 5) && q > .1 && q < .9 && r * 7.31 % 1 > .5) break; } smooth.set(v, r); return r; };
@@ -533,8 +540,8 @@ function horseClips() {
   c('fire', 48, true, f => { const P = hstand(), up = sm(.78, .86, f) + 1 - sm(.03, .1, f), k = Math.exp(-f * 90); P.neck = [-.04 * k, 0, 0]; const h = lerp3([.2, .1, -.14], [.16, .52, -.3], up), d = norm(lerp3([.1, .5, -.86], [-.02, .03 + .1 * k, -1], up));
     P.rider = seated({spine: [.03 + .05 * up, .12 * up, 0], head: [0, -.1 * up, 0], handR: h, handL: lerp3([-.04, .2, -.36], add(h, mul(d, .3)), up), carb: {p: sub(h, mul(d, .22)), d, f: [0, 1, 0]}}); return P; });
 }
-function horseMesh(u, d) {
-  const b = Build(d), B = horse.B, sd = (a, c, e) => [a, c, e], H = {dye: 2}, body = '#bcbcbc', dark = '#5a5a5a', leather = '#2a211a', coat = u ? '#1c2742' : '#74736f', legs = u ? '#6c86a9' : '#756c60', hat = u ? '#19223b' : '#5e5040', skinC = '#c59c7d', cl = u ? 3 : 1;
+function horseMesh(u, d, O) {
+  const b = Build(d), B = horse.B, sd = (a, c, e) => [a, c, e], H = {dye: 2}, body = '#bcbcbc', dark = '#5a5a5a', leather = '#2a211a', coat = O?.coat || (u ? '#1c2742' : '#74736f'), legs = u ? '#6c86a9' : '#756c60', hat = u ? '#19223b' : '#5e5040', skinC = '#c59c7d', cl = u ? 3 : 1, ct = O?.coat ? 0 : u ? 3 : 1;
   b.pipe([[0, 1.24, -.8, .17, .12, 0, .9], [0, 1.21, -.62, .31, .21], [0, 1.2, -.36, .355, .25, 0, 1, 0, 1], [0, 1.17, .05, .365, .28], [0, 1.2, .4, .33, .26, 0, 1, 0, 0], [0, 1.24, .62, .3, .25], [0, 1.2, .84, .19, .16, 0, .85]], sd(10, 6, 4), {...H, c: body, bone: B.body, ends: 3});
   b.pipe([[0, 1.25, -.6, .27, .15, .5, 1, B.body], [0, 1.6, -.84, .17, .1, 0, 1, 0, 1], [0, 1.9, -1.0, .115, .085, .4, 1, B.head]], sd(8, 5, 4), {...H, c: body, bone: B.neck});
   b.pipe([[0, 1.95, -.96, .09, .085], [0, 1.83, -1.17, .115, .095], [0, 1.6, -1.4, .075, .065, 0, 1, 0, 1], [0, 1.48, -1.5, .058, .055, 0, .7]], sd(8, 5, 4), {...H, c: body, bone: B.head, ends: 3});
@@ -550,18 +557,19 @@ function horseMesh(u, d) {
     b.pipe([[hx, .2, .73, .042, .044], [hx, .02, .7, .058, .062]], sd(6, 4, 3), {c: '#1b1714', bone: B['H' + k + 'h'], ends: 2});
     // the rider's leg, boot in the stirrup
     b.pipe([[s * .12, 1.64, .1, .095, .1], [s * .34, 1.3, -.2, .07, .075]], sd(7, 5, 3), {c: legs, bone: B.seat, dye: cl, ends: 1}); b.pipe([[s * .34, 1.3, -.2, .068, .072], [s * .37, .86, -.1, .05, .055]], sd(7, 5, 3), {c: leather, bone: B.seat}); b.pipe([[s * .37, .84, -.02, .04, .045], [s * .37, .8, -.25, .04, .03]], sd(5, 4, 0), {c: leather, bone: B.seat, ends: 3, ref: [1, 0, 0], d: 1});
-    b.pipe([[s * .21, 2.11, .07, .03, .035], [s * .22, 2.07, .07, .058, .064], [s * .23, 1.81, .07, .048, .052, .5, 1, B['rfa' + k]]], sd(7, 5, 3), {c: coat, bone: B['rua' + k], dye: cl, ends: 1});
-    b.pipe([[s * .23, 1.81, .07, .048, .052, .5, 1, B['rua' + k]], [s * .24, 1.6, .07, .042, .045], [s * .24, 1.52, .07, .03, .034, 0, 1.6]], sd(7, 5, 3), {c: coat, bone: B['rfa' + k], dye: cl, ends: 2});
+    b.pipe([[s * .21, 2.11, .07, .03, .035], [s * .22, 2.07, .07, .058, .064], [s * .23, 1.81, .07, .048, .052, .5, 1, B['rfa' + k]]], sd(7, 5, 3), {c: coat, bone: B['rua' + k], dye: ct, ends: 1});
+    b.pipe([[s * .23, 1.81, .07, .048, .052, .5, 1, B['rua' + k]], [s * .24, 1.6, .07, .042, .045], [s * .24, 1.52, .07, .03, .034, 0, 1.6]], sd(7, 5, 3), {c: coat, bone: B['rfa' + k], dye: ct, ends: 2});
   }
   // saddle and blanket, girth, bridle; a draught horse's collar and traces
   b.pipe([[0, 1.49, -.36, .09, .27], [0, 1.5, 0, .1, .3], [0, 1.52, .36, .09, .27]], sd(8, 5, 4), {c: u ? '#1c2742' : '#5d574c', bone: B.body, ends: 3}); b.pipe([[0, 1.56, -.26, .07, .18], [0, 1.555, 0, .06, .2, 0, 1, 0, 0], [0, 1.6, .28, .09, .19]], sd(8, 5, 0), {c: leather, bone: B.body, ends: 3, d: 1});
   b.pipe([[0, 1.18, -.22, .375, .268], [0, 1.18, -.14, .375, .272]], sd(10, 6, 0), {c: leather, bone: B.body, d: 1}); b.pipe([[0, 1.62, -1.37, .085, .075], [0, 1.585, -1.4, .083, .073]], sd(8, 5, 0), {c: leather, bone: B.head, d: 1}); b.pipe([[0, 1.9, -1.08, .12, .1], [0, 1.87, -1.11, .12, .1]], sd(8, 5, 0), {c: leather, bone: B.head, d: 1});
   { const pts = []; for (let i = 0; i <= 10; i++) { const a = i / 10 * TAU; pts.push([Math.sin(a) * .2, 1.3 + Math.cos(a) * .3, -.64 - Math.cos(a) * .14, .05, .05]); } b.pipe(pts, sd(5, 3, 0), {c: '#211a15', bone: B.body, role: 2, d: 1, ref: [0, 0, 1]}); for (const s of [-1, 1]) b.pipe([[s * .25, 1.2, -.6, .012, .03], [s * .3, 1.05, .2, .012, .03], [s * .27, 1.0, 1.0, .012, .03]], 3, {c: '#211a15', bone: B.body, role: 2, d: 1}); }
   // the rider: jacket, head, cap or hat, his sabre and carbine
-  b.pipe([[0, 1.56, .08, .2, .15, 0, .85, B.seat], [0, 1.72, .07, .172, .127], [0, 1.98, .06, .2, .136, 0, 1, 0, 1], [0, 2.09, .07, .195, .115], [0, 2.145, .07, .085, .08]], sd(9, 6, 4), {c: coat, bone: B.rtor, dye: cl, ends: 2});
+  b.pipe([[0, 1.56, .08, .2, .15, 0, .85, B.seat], [0, 1.72, .07, .172, .127], [0, 1.98, .06, .2, .136, 0, 1, 0, 1], [0, 2.09, .07, .195, .115], [0, 2.145, .07, .085, .08]], sd(9, 6, 4), {c: coat, bone: B.rtor, dye: ct, ends: 2});
   const hy = .67, hz = .07, hd = {bone: B.rhead};
   b.pipe([[0, 1.5 + hy, hz - .012, .04, .046, 0, .85], [0, 1.545 + hy, hz - .016, .061, .07, 0, .95], [0, 1.665 + hy, hz - .006, .076, .09], [0, 1.725 + hy, hz, .066, .08, 0, 1, 0, 1], [0, 1.756 + hy, hz, .03, .036, 0, 1, 0, 0]], sd(8, 5, 4), {...hd, c: skinC, dye: 4, ends: 3});
-  if (u) { b.pipe([[0, 1.69 + hy, hz - .004, .088, .101], [0, 1.795 + hy, hz - .045, .07, .074]], sd(8, 5, 4), {...hd, role: 7, c: hat, dye: cl, ends: 2}); b.pipe([[0, 1.698 + hy, hz - .085, .078, .007], [0, 1.684 + hy, hz - .178, .03, .005]], sd(6, 4, 0), {...hd, role: 7, c: leather, ends: 2, ref: [1, 0, 0], d: 1}); }
+  if (O) locks(b, hd, hy, hz, O.top, O.hair);
+  if (O?.top); else if (u) { b.pipe([[0, 1.69 + hy, hz - .004, .088, .101], [0, 1.795 + hy, hz - .045, .07, .074]], sd(8, 5, 4), {...hd, role: 7, c: hat, dye: cl, ends: 2}); b.pipe([[0, 1.698 + hy, hz - .085, .078, .007], [0, 1.684 + hy, hz - .178, .03, .005]], sd(6, 4, 0), {...hd, role: 7, c: leather, ends: 2, ref: [1, 0, 0], d: 1}); }
   else { b.pipe([[0, 1.705 + hy, hz, .1, .115], [0, 1.69 + hy, hz, .19, .2, 0, .9], [0, 1.69 + hy, hz, .1, .115, 0, .6, 0, 0]], sd(10, 6, 4), {...hd, role: 7, c: hat, dye: 6}); b.pipe([[0, 1.7 + hy, hz, .094, .108], [0, 1.815 + hy, hz + .005, .062, .078]], sd(8, 5, 4), {...hd, role: 7, c: hat, dye: 6, ends: 2}); }
   b.pipe([[0, -.12, 0, .014, .017], [0, 0, 0, .014, .017]], 4, {bone: B.sabre, c: '#b3903f', ends: 3, d: 1, gloss: .6}); b.pipe([[0, 0, 0, .014, .004], [0, .5, .015, .012, .003, 0, 1, 0, 0], [0, .9, .06, .003, .002]], sd(4, 3, 3), {bone: B.sabre, c: '#c4c4be', gloss: 1, ends: 2});
   b.pipe([[0, 0, .02, .018, .05], [0, .3, 0, .018, .026, 0, 1, 0, 0], [0, .6, -.004, .016, .02]], sd(5, 3, 3), {bone: B.carb, c: '#5b3d26', ends: 3}); b.pipe([[0, .3, -.022, .012, .012], [0, .95, -.016, .01, .01]], sd(5, 3, 3), {bone: B.carb, c: '#8f8f8a', gloss: 1, ends: 2});
@@ -626,6 +634,7 @@ function mounts({K, crowd, sets, mk, put, lodOf, over}) {
   horseClips(); still.clip('rest', 1, false, () => { const F = still.frame(); return F; });
   const hm = mk(horse), sm_ = mk(still), HT = K.HT;
   for (const u of [1, 0]) { const k = u ? 'uc' : 'cc'; sets[k] = [crowd(k + 0, horseMesh(u, 0), hm, 140, true), crowd(k + 1, horseMesh(u, 1), hm, 900, true), crowd(k + 2, horseMesh(u, 2), hm, 1600, false)]; }
+  for (const [k, O] of [['qc', {coat: GREEN, top: true, hair: DARK}], ['Qc', {hair: DARK}]]) sets[k] = [0, 1, 2].map(d => crowd(k + d, horseMesh(1, d, O), hm, 4, d < 2)); // Col. Mulligan: in his green shirt, and in his coat and cap
   sets.ug = [0, 1, 2].map(d => crowd('ug' + d, gunMesh(false, d), sm_, d ? 200 : 60, d < 2)); sets.cg = [0, 1, 2].map(d => crowd('cg' + d, gunMesh(true, d), sm_, d ? 200 : 60, d < 2)); sets.limber = [0, 1].map(d => crowd('lim' + d, limberMesh(d), sm_, 80, true)); sets.limber.push(sets.limber[1]); const loose = crowd('loose', looseMesh(1), sm_, 900, true), cais = crowd('cais', caissonMesh(), sm_, 40, true), qc = new T.Quaternion(), vb = new T.Vector3(); let lim = null;
   const R = horse, st = R.clips.stand.start, stN = R.clips.stand_n.start;
   function place(k, x, y, z, q, s, ps = 0, ph = 0, seed = 0, how = 1, X = null) {
@@ -639,7 +648,7 @@ function mounts({K, crowd, sets, mk, put, lodOf, over}) {
     else if (ps === 4) r = R.row('gallop' + l_, ph); else if (ps === 2) r = R.row('fire', ph); else if (ps === 1) r = R.row('walk' + l_, ph); else if (ps === 5 || ps === 6) r = R.row((team && (!l_ || K.teamTrot) ? 'trot' : 'walk') + l_ + (bare ? '_n' : ''), ph); else if (ps === 12) { r = R.row('hcut', ph); h = 1; } else if (ps === 13 || ps === 14 || ps === 15) { r = R.row(ps === 13 ? 'hurge' : ps === 14 ? 'hslump' : 'hidle_n', ph); h = 1; } else { r = R.row('hidle', ph); h = 1; }
     over(X, R); put(m, x, y, z, q, s, r, base, h, seed, team ? 1 : 0); over(null); return true;
   }
-  return {place, thing: (n, x, y, z, q, s, seed) => { over(null); put(loose, x, y, z, q, s, 0, 0, 1, seed, n); }, rigOf: k => k === 'uc' || k === 'cc' ? horse : k === 'u' || k === 'c' ? null : still};
+  return {place, thing: (n, x, y, z, q, s, seed) => { over(null); put(loose, x, y, z, q, s, 0, 0, 1, seed, n); }, rigOf: k => /^[uc]c$/.test(k) || /^qc$/i.test(k) ? horse : k === 'u' || k === 'c' ? null : still};
 }
 
 // ---------- trees, grass and dust ----------
@@ -763,7 +772,7 @@ function scenery({K, LU, share, getQ}) {
       const mx = P.reduce((q, p) => q + p[0], 0) / P.length, mz = P.reduce((q, p) => q + p[1], 0) / P.length; for (const [x, z, h] of P) add(4 + fi, x, z, Math.atan2(z - mz, x - mx), h, 1, 1, 1, 0); });
     const regrid = () => { nearSet.src = new Float32Array(S); nearSet.grid.clear(); for (let i = 0; i < S.length; i += 9) { const k = Math.floor(S[i + 1] / 64) * 4099 + Math.floor(S[i + 2] / 64); let l = nearSet.grid.get(k); if (!l) nearSet.grid.set(k, l = []); l.push(i); } nearSet.at = null; };
     regrid();
-    fetch('era.json?v=3e5492b91f').then(r => r.json()).then(D => { for (const line of [D.rail, D.spur]) { if (!line) continue; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [c, d] = line[i], L = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(L / 6)), yaw = Math.atan2(d - b, c - a);
+    fetch('era.json?v=6d94383128').then(r => r.json()).then(D => { for (const line of [D.rail, D.spur]) { if (!line) continue; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [c, d] = line[i], L = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(L / 6)), yaw = Math.atan2(d - b, c - a);
       for (let j = 0; j < n; j++) { const t0 = j / n, t1 = (j + 1) / n, x0 = a + (c - a) * t0, z0 = b + (d - b) * t0, x1 = a + (c - a) * t1, z1 = b + (d - b) * t1, h0 = K.H(x0, z0), h1 = K.H(x1, z1); add(3, (x0 + x1) / 2, (z0 + z1) / 2, yaw, (h0 + h1) / 2 + .02, L / n, 1, 1, h1 - h0); } } } regrid(); }).catch(() => {});
     const mk = geo => { const g = geo; for (const [n, w] of [['iA', 4], ['iB', 4], ['iC', 3]]) { const at = new T.InstancedBufferAttribute(new Float32Array(CAPN * w).fill(1), w); at.setUsage(T.DynamicDrawUsage); g.setAttribute(n, at); } g.instanceCount = 0; const m = new T.Mesh(g, era.mats.obj); m.frustumCulled = false; m.visible = false; m.userData.lkSmall = 1; return m; };
     nearSet.meshes = [mk(wormGeo()), mk(boardGeo()), mk(wallGeo()), mk(trackGeo()), mk(gabionGeo())];
