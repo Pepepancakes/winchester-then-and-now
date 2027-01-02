@@ -16,6 +16,8 @@ const ACT = {stand: [0], march: [57, 'go', 1.42], run: [58, 'go', 1.68], charge:
 const RIDE = {stand: [0, 'loop', 9], walk: [1, 'go', 1.448], trot: [16, 'go', 2.5], gallop: [10, 'go', 4.2], urge: [13, 'loop', 2.4], slump: [14, 'loop', 3], empty: [15, 'loop', 6], rear: [9, 'once', 1.7], lead: [1, 'go', 1.448], bolt: [7, 'go', 4.2]};
 const SHOT = 20; // seconds between a man's shots, as in the battles
 
+// In a battle a scene can stop short of its end: live: {hold: the second at which its people stay where they are, still firing, until the battle goes on, to: when it counts as seen}. over: how long they have been holding. What is marked only is drawn in the story alone, where the battle has units of its own for it.
+let over = 0; const held_ = () => cue?.live && S?.live?.hold || 1e9, offstage = a => a.only && !!cue?.live;
 let waits = false; // the scene has run as far as the reading allows: whoever was walking stands until it goes on
 // ---- tracks ---- [from when, [x, z] or null for the same place, what, facing as a compass bearing (null: the way he goes), {more}]
 function ready(a, mounted) {
@@ -34,7 +36,7 @@ function phase(A, o, seed, tall) { const [, how, n] = A; if (how === 'go') { con
 const ownSide = a => a.side || (/^[cu]/.test(a.k) ? a.k[0] : null), LQ = {}, SHOOTS = /^(fire|kneelfire|prone)$/;
 function blocked(a, x, z, sx, sz, when) {
   const mine = ownSide(a); if (!mine) return false; const ahead = (px, pz, wide) => { const u = (px - x) * sx + (pz - z) * sz; return u > 1.6 && u < 150 && Math.abs((pz - z) * sx - (px - x) * sz) < wide + u * .04; };
-  const live = q => q !== a && ownSide(q) === mine && when >= (q.from ?? -1e9) && when <= (q.to ?? 1e9);
+  when = Math.min(when, held_()); const live = q => q !== a && !offstage(q) && ownSide(q) === mine && when >= (q.from ?? -1e9) && when <= (q.to ?? 1e9);
   for (const q of S.people || []) if (live(q)) { const o = on(q, when, LQ); if (!o.k.hide && !SHOOTS.test(o.k.act) && ahead(o.x, o.z, .7)) return true; }
   for (const q of S.bodies || []) if (live(q)) { const o = on(q, when - (q.lag || 1) * .5, LQ); if (o.k.hide) continue; const l = (o.k.line ?? q.line) != null ? (o.k.line ?? q.line) * RAD : o.yaw, files = Math.ceil(q.n / (q.ranks || 1)), deep = (q.ranks || 1) * (q.deep || .95), half = files * (q.gap || .75) / 2 + 1 + (q.open || 0) + (o.k.fan ? Math.sin(o.k.fan * RAD) * o.k.d * o.f : 0), c = Math.cos(l), n = Math.sin(l), cx = o.x - n * deep / 2, cz = o.z + c * deep / 2;
     for (const [ax, az, h] of [[c, n, half], [-n, c, deep / 2 + 1 + (q.lag || 1) * o.sp]]) { const det = sx * az - sz * ax; if (Math.abs(det) < .02) continue; const dx = cx - x, dz = cz - z, u = (dx * az - dz * ax) / det, w = (dx * sz - dz * sx) / det; if (u > 1.6 && u < 150 && Math.abs(w) < h + u * .04) return true; } }
@@ -42,7 +44,7 @@ function blocked(a, x, z, sx, sz, when) {
 }
 function shooting(x, y, z, yaw, at, since, seed, s, low, who) {
   const v = at / SHOT + seed * 5.3, n = Math.floor(v), age = (v - n) * SHOT, sx = Math.sin(yaw), sz = -Math.cos(yaw);
-  for (const a of [age, age + SHOT]) if (a < 5 && a < since && !blocked(who, x, z, sx, sz, t - a)) { const m = 1.35 * s; cloud(x + sx * m, y + (low ? .95 : 1.42) * s, z + sz * m, s * .9, a, 4.2 + 2 * seed, sx * 2.4, sz * 2.4, true, a < .3); }
+  for (const a of [age, age + SHOT]) if (a < 5 && a < since && !blocked(who, x, z, sx, sz, t + over - a)) { const m = 1.35 * s; cloud(x + sx * m, y + (low ? .95 : 1.42) * s, z + sz * m, s * .9, a, 4.2 + 2 * seed, sx * 2.4, sz * 2.4, true, a < .3); }
   if (age < was && age < since && !blocked(who, x, z, sx, sz, t)) heard('crack', x, z); return since < age ? .8 : v - n > .8 && blocked(who, x, z, sx, sz, t) ? .8 : v - n;
 }
 // With the classic graphics every figure is a soldier with his pack, so townspeople, and officers indoors, get a plain figure of their own there.
@@ -58,10 +60,10 @@ function simple(a, c, o, y, s, bare) {
   m.visible = true; m.position.set(o.x, y + (o.sp ? Math.abs(Math.sin(o.go * 4.3)) * .035 : 0), o.z); m.scale.setScalar(s); m.quaternion.setFromAxisAngle(UPV, -o.yaw); return true;
 }
 function people(a) {
-  if (a.g) a.g.visible = false; for (const k in a.plainG) a.plainG[k].visible = false; if (t < (a.from ?? -1e9) || t > (a.to ?? 1e9)) return; const mounted = a.k === 'uc' || a.k === 'cc', o = on(a, t), c = o.k; if (c.hide) return; const A = (mounted ? RIDE : ACT)[c.act] || [0], seed = a.seed ?? .41, s = a.s || 1, n_ = a.keys[o.i + 1], up = c.rise != null && n_ ? mix(c.lift || 0, c.rise, clamp(o.age / (n_.at - c.at), 0, 1)) : c.lift || 0; if (c.on) aboard(S.who[c.on], c.f, c.r, o);
+  if (a.g) a.g.visible = false; for (const k in a.plainG) a.plainG[k].visible = false; if (offstage(a)) return; if (t < (a.from ?? -1e9) || t > (a.to ?? 1e9)) return; const mounted = a.k === 'uc' || a.k === 'cc', o = on(a, t), c = o.k; if (c.hide) return; const A = (mounted ? RIDE : ACT)[c.act] || [0], seed = a.seed ?? .41, s = a.s || 1, n_ = a.keys[o.i + 1], up = c.rise != null && n_ ? mix(c.lift || 0, c.rise, clamp(o.age / (n_.at - c.at), 0, 1)) : c.lift || 0; if (c.on) aboard(S.who[c.on], c.f, c.r, o);
   const ex = a.litter ? Math.sin(o.yaw) * .86 : 0, ez = a.litter ? -Math.cos(o.yaw) * .86 : 0, g1 = a.litter && G(o.x + ex, o.z + ez), g2 = a.litter && G(o.x - ex, o.z - ez); // a stretcher hangs between the men at its two ends
   const y = (c.on ? DECK.y : a.litter ? (g1 + g2) / 2 : G(o.x, o.z)) + up * s + (a.lift || 0);
-  let ph = phase(A, o, A[1] === 'go' ? 0 : seed, s), pose = A[0], how = A[1] !== 'go' ? 1 : o.sp ? clamp(Math.min(o.age, o.left) * 3 + .15, 0, 1) : 0; const bare = c.bare ?? a.bare; if (A[1] === 'fire') ph = shooting(o.x, y, o.z, o.yaw, t, o.age, seed, s, pose === 3, a);
+  let ph = phase(A, o, A[1] === 'go' ? 0 : seed, s), pose = A[0], how = A[1] !== 'go' ? 1 : o.sp ? clamp(Math.min(o.age, o.left) * 3 + .15, 0, 1) : 0; const bare = c.bare ?? a.bare; if (A[1] === 'fire') ph = shooting(o.x, y, o.z, o.yaw, t + over, o.age + over, seed, s, pose === 3, a);
   if (A[1] === 'go' && !o.sp) { pose = a.folk ? 60 : 0; ph = clock / (mounted ? 9 : 5) + seed; ph -= Math.floor(ph); how = 1; }
   q0.setFromAxisAngle(UPV, -o.yaw); if (a.litter) { if (!c.on) q0.multiply(q1.setFromAxisAngle(vx, Math.atan2(g1 - g2, 1.72))); } else if (c.act === 'lain' || c.act === 'dead' || /^(fall|sink|spin|knees|situp|getup)/.test(c.act)) slope(o.x, o.z);
   if (bare || a.officer || c.look || c.lean) { EX.on = true; EX.bare = !!bare; EX.role = a.officer ? 1 : a.plain ? 3 : null; EX.yaw = (c.look || 0) * RAD; EX.lean = c.lean || 0; }
@@ -86,14 +88,14 @@ const slope = (x, z) => { const e = .8, v = new T.Vector3(G(x - e, z) - G(x + e,
 const hop = (l, x, z) => { let d = 9; for (let i = 1; i < l.length; i++) { const [a, b] = l[i - 1], [c, e] = l[i], f = clamp(((x - a) * (c - a) + (z - b) * (e - b)) / ((c - a) ** 2 + (e - b) ** 2), 0, 1); d = Math.min(d, Math.hypot(x - a - (c - a) * f, z - b - (e - b) * f)); } return .85 * (1 - sm01(.35, 1.5, d)); };
 // A body of men: n of them in so many ranks about a track of its own, each a little late, a little out of place. fall: [from, to, what share of them go down].
 function body(a) {
-  if (t < (a.from ?? -1e9) || t > (a.to ?? 1e9)) return; const rides = a.k === 'uc' || a.k === 'cc', DO = rides ? RIDE : ACT, files = Math.ceil(a.n / (a.ranks || 1)), gap = a.gap || (rides ? 1.6 : .75), deep = a.deep || (rides ? 3.4 : .95), loose_ = a.loose ?? .18;
+  if (offstage(a)) return; if (t < (a.from ?? -1e9) || t > (a.to ?? 1e9)) return; const rides = a.k === 'uc' || a.k === 'cc', DO = rides ? RIDE : ACT, files = Math.ceil(a.n / (a.ranks || 1)), gap = a.gap || (rides ? 1.6 : .75), deep = a.deep || (rides ? 3.4 : .95), loose_ = a.loose ?? .18;
   for (let i = 0; i < a.n; i++) { const h = HT[(i * 7 + a.seed * 31) % 2300], h1 = HT[(i * 13 + a.seed * 17 + 5) % 2300], h2 = HT[(i * 3 + a.seed * 11 + 9) % 2300], r = (i / files | 0), w = ((i % files) - (files - 1) / 2) * gap + (h - .5) * 2 * loose_ * (1 + (a.open || 0)), b = r * deep + (h1 - .5) * (loose_ + (a.open || 0) * 2);
     let at = t - (a.lag || 1) * h2, down = 1e9; for (const F of a.fall || []) { const u = HT[(i * 19 + a.seed * 7 + F[0] * 3 | 0) % 2300]; if (u < F[2]) down = Math.min(down, F[0] + (F[1] - F[0]) * u / F[2]); } const fell = at > down; if (fell) at = down;
     const o = on(a, at), c = o.k; if (c.hide) continue; const list = Array.isArray(c.mix) ? c.mix : null, act = list ? list[Math.floor(h1 * .999 * list.length)] : c.act, A = DO[act] || [0], fx = Math.sin(o.yaw), fz = -Math.cos(o.yaw), side = o.yaw + (c.fan ? (h - .5) * c.fan * RAD * 2 : 0), line = (c.line ?? a.line) != null ? (c.line ?? a.line) * RAD : o.yaw, lx = Math.cos(line), lz = Math.sin(line), bx = -Math.sin(line), bz = Math.cos(line);
     let x = o.x + lx * w + bx * b, z = o.z + lz * w + bz * b, yaw = side, ph, how = 1, pose = A[0]; const tall = .94 + h1 * .12; if (c.fan && o.sp) { const far = c.d * o.f; x += Math.sin(side) * far - fx * far; z += -Math.cos(side) * far - fz * far; }
     const dx = x - cam.position.x, dz = z - cam.position.z; if (dx * dx + dz * dz > 4e5) continue; const y = G(x, z) + (a.over && o.sp ? hop(a.over, x, z) : 0);
     if (fell && rides) { q0.setFromAxisAngle(UPV, -yaw); slope(x, z); place1(a.k, x, y, z, q0, tall, 8, clamp((t - (a.lag || 1) * h2 - down) / 1.6, 0, 1), h, 1); continue; } if (fell) { const kind = [20, 21, 22, 23, 24, 25, 26][Math.floor(h * 6.99)], ag = t - (a.lag || 1) * h2 - down; q0.setFromAxisAngle(UPV, -(yaw + (h1 - .5) * .9)); slope(x, z); place1(a.k, x, y, z, q0, tall, kind, clamp(ag / FALLT[kind - 20], 0, 1), h, 1); continue; }
-    if (A[1] === 'go') { const v = o.go / (A[2] * tall) + h; ph = v - Math.floor(v); how = o.sp ? clamp(Math.min(o.age, o.left) * 3 + .15, 0, 1) : 0; if (!o.sp) pose = 0; } else if (A[1] === 'fire') { yaw += (h - .5) * .24; ph = shooting(x, y, z, yaw, t, Math.max(0, o.age - 2 * h1), h, tall, pose === 3, a); } else ph = phase(A, o, h, tall);
+    if (A[1] === 'go') { const v = o.go / (A[2] * tall) + h; ph = v - Math.floor(v); how = o.sp ? clamp(Math.min(o.age, o.left) * 3 + .15, 0, 1) : 0; if (!o.sp) pose = 0; } else if (A[1] === 'fire') { yaw += (h - .5) * .24; ph = shooting(x, y, z, yaw, t + over, Math.max(0, o.age + over - 2 * h1), h, tall, pose === 3, a); } else ph = phase(A, o, h, tall);
     q0.setFromAxisAngle(UPV, -yaw); place1(a.k, x, y, z, q0, tall, pose, ph, h, how); }
 }
 
@@ -105,7 +107,7 @@ function held(f, i, o) { // where the staff's foot is, how far it leans and whic
   const b = f.by[i]; if (!b[1]) { const [x, z] = b[2]; o.x = x; o.z = z; o.y = b[4] ? 0 : .12; o.a = b[4] ? .05 : 1.5; o.d = (b[3] || 0) * RAD; return o; }
   const m = S.who[b[1]], p = on(m, t); o.x = p.x + Math.sin(p.yaw) * .3; o.z = p.z - Math.cos(p.yaw) * .3; o.y = .82; o.a = p.sp > 2 ? .22 : .06; o.d = p.yaw; if (/^(fall|sink|spin|knees)/.test(p.k.act)) { const k = sm01(.1, 1, p.age); o.a = mix(o.a, 1.5, k); o.y = mix(.82, .12, k); } return o;
 }
-function flags() { for (const f of S.flags || []) { let i = 0; while (i < f.by.length - 1 && f.by[i + 1][0] <= t) i++; held(f, i, E1); if (i && t - f.by[i][0] < 1) { held(f, i - 1, E2); const k = sm01(0, 1, t - f.by[i][0]); for (const q of ['x', 'z', 'y', 'a']) E1[q] = mix(E2[q], E1[q], k); E1.d = E2.d + short(E1.d - E2.d) * k; } const g = f.g; g.visible = t >= (f.from ?? -1e9) && t <= (f.to ?? 1e9); g.position.set(E1.x, G(E1.x, E1.z) + E1.y, E1.z);
+function flags() { for (const f of S.flags || []) { let i = 0; while (i < f.by.length - 1 && f.by[i + 1][0] <= t) i++; held(f, i, E1); if (i && t - f.by[i][0] < 1) { held(f, i - 1, E2); const k = sm01(0, 1, t - f.by[i][0]); for (const q of ['x', 'z', 'y', 'a']) E1[q] = mix(E2[q], E1[q], k); E1.d = E2.d + short(E1.d - E2.d) * k; } const g = f.g; g.visible = !offstage(f) && t >= (f.from ?? -1e9) && t <= (f.to ?? 1e9); g.position.set(E1.x, G(E1.x, E1.z) + E1.y, E1.z);
   const wind = Math.atan2(-.55, .83); g.quaternion.setFromAxisAngle(new T.Vector3(Math.cos(E1.d), 0, Math.sin(E1.d)), -E1.a).multiply(q1.setFromAxisAngle(UPV, E1.a > 1 ? -E1.d : wind)); g.children[1].scale.y = (SIZE[f.kind][0] / (f.kind === 'battle' ? .74 : .62)) * (E1.a > 1 ? .8 : 1); } }
 
 // ---- things ---- an ambulance and its team, fences, a table, lanterns
@@ -196,7 +198,8 @@ function shot(name) { const l = S.cams[name] || S.cams.main; let i = 0; while (i
 // Called before each picture. c, from the story: {id, cam, key: changes when the scene is to begin again or be seen anew, lo, hi: the scene's clock must be between them now, run}
 function tick(dt, now, c) {
   // In a battle the scene goes on by itself, whoever is looking: land.js says which second it is. The camera stays in the user's hand.
-  if (c && c.live) { if (!S || S.id !== c.id) { set(c.id); if (!S) return null; K.dissolve(); t = c.t; } key = c.key; cue = c; hand = false; const t0 = t; t = force ?? c.t; clock += dt; was = clamp(t - t0, 0, .5); waits = c.done; return null; }
+  if (c && c.live) { if (!S || S.id !== c.id) { set(c.id); if (!S) return null; K.dissolve(); t = c.t; } if (key !== c.key) over = 0; key = c.key; cue = c; hand = false; const t0 = t, hold = held_(); t = Math.min(hold, force ?? c.t); clock += dt; if (t >= hold) over += dt; else over = 0; was = t >= hold ? Math.min(dt, .5) : clamp(t - t0, 0, .5); waits = c.done && hold === 1e9; return null; }
+  over = 0;
   if (!c) { if (S) end(); was = 0; return null; } if (!S || S.id !== c.id) { set(c.id); if (!S) return null; t = c.lo; key = null; }
   if (key !== c.key) { key = c.key; hand = true; if (c.fresh || Math.abs(t - c.lo) > 4) { if (Math.abs(t - c.lo) > 1) K.dissolve(); t = c.lo; } }
   if (calm) { was = 0; t = c.hi - .1; clock = 0; } else { const dt_ = c.run ? dt : 0; clock += dt_; const t0 = t; if (t < c.lo - 12 || t > c.hi + 12) t = c.lo; else if (c.run) t = Math.max(t, Math.min(c.hi, t + dt_ * (t < c.lo ? 1 + Math.min(1.4, (c.lo - t) / 2.5) : 1))); was = Math.max(0, t - t0); if (was > .5) was = 0; }
@@ -204,6 +207,7 @@ function tick(dt, now, c) {
   if (force != null) { t = force; clock = force + 7; was = 0; } cue = c; return hand ? shot(c.cam) : null;
 }
 function draw() { if (!S) return; drawing = true; try { for (const a of S.bodies || []) body(a); for (const a of S.people || []) people(a); for (const w of S.wagons || []) wagon(w); for (const g of S.guns || []) gun(g); for (const f of S.fires || []) burn(f); flags(); settle(); } finally { drawing = false; plain(); } }
-function labels(add) { for (const a of tags) { const d = Math.hypot(a.x - cam.position.x, a.z - cam.position.z), low = a.act === 'lain' || a.act === 'dead' || /^(fall|sink|spin|knees)/.test(a.act || ''); add(a.el, a.x || 0, (a.y || 0) + (a.k === 'uc' || a.k === 'cc' ? 3.0 : low ? 1.0 : 2.15), a.z || 0, -2, a.x != null && d < (a.seen || 130) && t >= (a.from ?? -1e9) && t <= (a.to ?? 1e9) && !(t > (a.hush ?? 1e9)), {must: true}); } }
-return {tick, draw, labels, end, hides: id => !!S && !!S.hide?.includes(id), letgo() { const h = hand && !!S; hand = false; return h; }, get on() { return !!S; }, get id() { return S?.id; }, get hour() { return S?.hour; }, get place() { if (!S || !S.place) return ''; let r = ''; for (const [at, w] of S.place) if (t >= at) r = w; return r; }, get held() { return hand && !!S; }, get live() { return !!S && !!cue?.live; }, get t() { return t; }, set force(v) { force = v; }, /* for the tests: holds the scene at one second */ get clock() { return clock; }, get drawing() { return drawing; }, get who() { return S?.who; }};
+function labels(add) { for (const a of tags) { const d = Math.hypot(a.x - cam.position.x, a.z - cam.position.z), low = a.act === 'lain' || a.act === 'dead' || /^(fall|sink|spin|knees)/.test(a.act || ''); add(a.el, a.x || 0, (a.y || 0) + (a.k === 'uc' || a.k === 'cc' ? 3.0 : low ? 1.0 : 2.15), a.z || 0, -2, a.x != null && d < (a.seen || 130) && !offstage(a) && t >= (a.from ?? -1e9) && t <= (a.to ?? 1e9) && !(t > (a.hush ?? 1e9)), {must: true}); } }
+return {tick, draw, labels, end, hides: id => !!S && !!S.hide?.includes(id), letgo() { const h = hand && !!S; hand = false; return h; }, get on() { return !!S; }, get id() { return S?.id; }, get hour() { return S?.hour; }, get place() { if (!S || !S.place) return ''; let r = ''; for (const [at, w] of S.place) if (t >= at) r = w; return r; }, get held() { return hand && !!S; }, get live() { return !!S && !!cue?.live; }, get t() { return t; }, set force(v) { force = v; }, /* for the tests: holds the scene at one second */ get clock() { return clock; }, get drawing() { return drawing; }, get who() { return S?.who; },
+  /* the bodies of men on the stage at this second, for the battle's own lines beside them: metres, facing as a compass bearing in degrees */ get bodies() { const r = []; for (const a of S?.bodies || []) { if (offstage(a) || t < (a.from ?? -1e9) || t > (a.to ?? 1e9)) continue; const o = on(a, t, {}); if (o.k.hide) continue; const files = Math.ceil(a.n / (a.ranks || 1)); r.push({side: ownSide(a), n: a.n, x: o.x, z: o.z, yaw: o.k.line ?? a.line ?? o.yaw / RAD, width: files * (a.gap || .75), deep: (a.ranks || 1) * (a.deep || .95)}); } return r; }};
 };
