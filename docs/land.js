@@ -198,7 +198,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=697f97eefd').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=c5742a6755').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash, rows}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -1164,13 +1164,19 @@ function labels(force, now) {
 
 // ---- the acted scenes of the stories ---- (scene.js) The camera flies to the scene, then stays with its people until the user's hand takes over.
 let acted = null, staging = false, fly_ = null, rise_ = 0;
-// The same scenes happen in the battles too, at their own place once the armies have reached it in their step. Each goes on by its own clock, looked at or not; the people are drawn when the camera comes near.
-let lives = null; const SEEN = 300;
+// The same scenes happen in the battles too, at their own place once the armies have reached it in their step. Each goes on by its own clock, looked at or not, and once over it stays as it ended until the step is played again; the people are drawn when the camera comes near.
+let lives = null, kept_ = null; const SEEN = 300; // kept_: how far the scenes of a step had got when a story was opened from it; back from the story they go on from there
+// Inside a battle a scene's people join the battle's own men, so it plays only where those men stand: one of its units within 70 m of where the people it names are.
+function joined(e, bt) {
+  const S = window.SCENES?.[e.id]; if (!S?.hide || !S.bodies) return true; const last = Math.min(e.to, S.live?.hold ?? 1e9);
+  for (const id of S.hide) { const p = bt.now[id]; if (!p) continue; const a = p[2] * RAD, ax = Math.cos(a), az = -Math.sin(a), h = (p[3] || 0) / 2, x = X(p[1]), z = Z(p[0]); for (const q of S.people || []) if (q.name && !q.only) for (const k of q.track) { if (!k[1] || k[0] > last) continue; const dx = k[1][0] - x, dz = k[1][1] - z, w = clamp(dx * ax + dz * az, -h, h); if (Math.hypot(dx - ax * w, dz - az * w) < 70) return true; } }
+  return false;
+}
 function live_(dt) {
-  const bt = ctx.bt(); if (!bt || ctx.touring?.() || !window.Happens) { if (lives) { for (const e of lives.l) e.el.remove(); lives = null; } return null; }
-  const key = bt.e.id + ':' + bt.i; if (lives?.key !== key) { if (lives) for (const e of lives.l) e.el.remove(); lives = {key, l: window.Happens(bt.e.id, bt.i).map(e => { const el = tagEl('act3', e.name); el.title = 'Go there and hear it told'; el.onclick = v => { v.stopPropagation(); ctx.visit(e); }; return {...e, el, t: e.lo, by: false}; })}; }
+  const bt = ctx.bt(); if (!bt || ctx.touring?.() || !window.Happens) { if (lives) { kept_ = {key: lives.key, t: lives.l.map(e => e.t)}; for (const e of lives.l) e.el.remove(); lives = null; } return null; }
+  const key = bt.e.id + ':' + bt.i; if (lives?.key !== key) { if (lives) for (const e of lives.l) e.el.remove(); lives = {key, l: window.Happens(bt.e.id, bt.i).map((e, i) => { const el = tagEl('act3', e.name); el.title = 'Go there and hear it told'; el.onclick = v => { v.stopPropagation(); ctx.visit(e); }; return {...e, el, t: kept_?.key === key ? kept_.t[i] : e.lo, by: false}; })}; }
   let best = null, bd = SEEN; const set_ = bt.k >= 1 && !bt.drag;
-  for (const e of lives.l) { const d = Math.hypot(e.x - cam.position.x, e.z - cam.position.z, cam.position.y - Y(e.x, e.z)), by = set_ && d < SEEN * (e.by ? 1.15 : 1); if (!set_) e.t = e.lo; else if (calm) e.t = (e.lo + e.to) / 2; else if (by && !e.by && e.t >= e.to) e.t = e.lo; else e.t = Math.min(e.to, e.t + dt); e.by = by; if (by && d < bd * 1.15) { bd = d; best = e; } }
+  for (const e of lives.l) { const d = Math.hypot(e.x - cam.position.x, e.z - cam.position.z, cam.position.y - Y(e.x, e.z)), by = set_ && d < SEEN * (e.by ? 1.15 : 1) && (e.join ??= joined(e, bt)); if (!set_) e.t = e.lo; else if (calm) e.t = (e.lo + e.to) / 2; else e.t = Math.min(e.to, e.t + dt); e.by = by; if (by && d < bd * 1.15) { bd = d; best = e; } }
   lives.on = best; return best && {live: 1, id: best.id, key: 'live:' + key + best.id, t: best.t, done: best.t >= best.to};
 }
 function stage_(dt, now) {
@@ -1390,7 +1396,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=697f97eefd'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=c5742a6755'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);

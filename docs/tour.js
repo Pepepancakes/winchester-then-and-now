@@ -5,7 +5,7 @@
 // What happens where in the battles: the acted scenes of the stories that belong to one of their steps, and other people's accounts of the same step that have a place of their own.
 // {id: the scene, story, stop, eye, name, x, z, lo, to}. AT: scenes whose stop shows no battle, or which belong to another step than their stop.
 window.Happens = (() => {
-  const AT = {house: ['k2', 5], welcome: ['w1', 4], worsham: ['k2', 4], cut: null}; /* cut happens on the same bridge as the scene called bridge, so it is only in the story */ let all = null;
+  const AT = {house: ['k2', 5], welcome: ['w1', 4], worsham: null, cut: null}; /* worsham happens at the church, where the scene called church already plays, and cut on the same bridge as the scene called bridge, so it is only in the story */ let all = null;
   // where the scene is at its middle: what its first camera looks at then
   const spot = (id, at) => { const S = window.SCENES?.[id], l = S && (S.cams.main || Object.values(S.cams)[0]); if (!l) return null; const c = (l.filter(k => k[0] <= at).pop() || l[0])[1]; if (c.at) return [...c.at, c.yaw]; let p = null;
     const t = [...S.people || [], ...S.wagons || []].find(p => p.id === c.on).track.map(k => [k[0], p = k[1] || p]); let i = 0; while (i < t.length - 1 && t[i + 1][0] <= at) i++; const u = t[i], v = t[i + 1] || u, f = v === u ? 0 : Math.max(0, (at - u[0]) / (v[0] - u[0])); return [u[1][0] + (v[1][0] - u[1][0]) * f, u[1][1] + (v[1][1] - u[1][1]) * f, c.yaw]; };
