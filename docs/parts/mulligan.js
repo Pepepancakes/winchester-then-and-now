@@ -1,8 +1,9 @@
 // Second Kernstown, July 24, 1864: Col. Mulligan’s men carrying him in a blanket north of the stone wall, with the colors of the 23rd Illinois beside them.
 // July 26 and 27: an ambulance at the Pritchard House, for the errand of bringing his body away. Eddy (1865) says Marian Mulligan was taken to Henry M. Brent’s house in Winchester
 // and the body was brought to her there, so she is not drawn at this door. The days are not recorded: he died on the 25th (Eddy) or the 26th (monument, markers), and she came after.
+// In the battle itself the acted scene of the stone wall (scenes-mulligan.js) tells how he was hit and carried, so the party stands here only when that day is opened without its battle.
 // The carrying party and the colors are recorded. How many, their dress, where they stood, and the whole ambulance scene are guesses.
-(window.LAND_PARTS ||= []).push(({T, scene, cam, X, Z, Y, RAD, clamp, figure, man, cloth, wake}) => {
+(window.LAND_PARTS ||= []).push(({T, scene, cam, X, Z, Y, RAD, clamp, figure, man, cloth, wake, place1, EX, plain, look}) => {
   const NAVY = '#2b4f94', SKY = '#7391bd', HAT = '#203a70', SKIN = '#c99b78', HAIR = '#3a2a1e', BAY = '#5b3b26';
   const shift = (l, dx, dz, dy = 0) => l.map(q => { const p = [...q]; p[3] += dx; p[4] += dy; p[5] += dz; return p; });
   const bare = (coat, legs, hat) => man(coat, legs, hat).slice(0, 5); // no musket
@@ -33,14 +34,24 @@
   const flag = new T.Mesh(flagG, green); flag.position.set(4.6 - .23, 2.98, 2.6 + .38); flag.rotation.y = -.5; field.add(flag);
   const door = group(-3158, 4066, [[ambulance, 0, 0, 20], [civilian, -3.2, .5, 285], [woman('#6b6a78', '#d8d2c4', '#d8d2c4'), -7.6, -2.4, 105]]);
 
+  // With the newer graphics the people and horses are the same ones as in the battles: [kind, east, south, bearing, pose, number, more]; 46 carrying a stretcher, 50 lying hurt, 9 with the colors, 15 a horse in harness.
+  field.children[0].people = field.children[1].people = door.children[0].people = door.children[1].people = door.children[2].people = true;
+  { const wagon = new T.Mesh(figure(ambulance.slice(0, -2 * horse(0).length)), cloth); wagon.rotation.y = -20 * RAD; wagon.team = true; door.add(wagon); }
+  const turned = (a, f, r) => [Math.sin(a * RAD) * f + Math.cos(a * RAD) * r, -Math.cos(a * RAD) * f + Math.sin(a * RAD) * r], q4 = new T.Quaternion(), UP = new T.Vector3(0, 1, 0);
+  const CARRY = [...[[.86, -.56, .44], [.86, .56, .68], [-.86, -.56, .21], [-.86, .56, .86]].map(([f, r, n]) => ['u', ...turned(300, f, r), 300, 46, n]), ['q', 0, 0, 300, 50, .08, {up: .79, bare: true, litter: true}], ['u', ...turned(300, -2, 1.9), 300, 0, .33], ['u', ...turned(300, -2.3, -1.7), 300, 0, .59], ['u', 4.6, 2.6, 190, 9, .52]];
+  const DOOR = [...[-.55, .55].map((r, i) => ['uc', ...turned(20, 3.75, r), 20, 15, i ? .23 : .84]), ['v', -3.2, .5, 285, 60, .66], ['w', -7.6, -2.4, 105, 60, .094]];
+  function people(l, x0, z0, k, t) { for (const [kind, dx, dz, a, pose, n, o] of l) { const x = x0 + dx * k, z = z0 + dz * k, y = Y(x, z) + (o?.up || 0) * k; q4.setFromAxisAngle(UP, -a * RAD); if (o?.bare) { EX.on = EX.bare = true; } place1(kind, x, y, z, q4, k, pose, pose ? (t / 5 + n) % 1 : 0, n, 1); if (EX.on) plain(); if (o?.litter) look().thing(6, x, y - .05 * k, z, q4, k, .5); } }
+
   return {groups: {field, door}, tick(dt, now, s) {
-    const late = s.acted ? false : s.bt ? s.bt.e.id === 'k2' && s.bt.i === 4 : s.date === '1864-07-24';
+    const late = s.acted ? false : !s.bt && s.date === '1864-07-24';
     field.visible = s.then && late; door.visible = s.then && !s.bt && !s.acted && (s.date === '1864-07-26' || s.date === '1864-07-27');
     for (const g of [field, door]) {
       if (!g.visible) continue; const [x, z] = g.at, d = Math.hypot(x - cam.position.x, z - cam.position.z, cam.position.y - Y(x, z));
       if (d > 2500) { g.visible = false; continue; }
       const k = s.mode === 'ground' ? 1 : 1 + (s.ve - 1) * .5; g.scale.setScalar(k); g.position.set(x, Y(x, z), z);
       for (const c of g.children) if (c !== flag) c.position.y = (Y(x + c.position.x * k, z + c.position.z * k) - g.position.y) / k;
+      const now_ = !!look(); for (const c of g.children) if (c.people) c.visible = !now_; for (const c of g.children) if (c.team) c.visible = now_;
+      if (now_) people(g === field ? CARRY : DOOR, x, z, k, now / 1000);
       if (g === field) { flag.position.y = field.children[1].position.y + 2.98; wave.value = s.calm ? 0 : now / 1000; if (!s.calm && d < 400) wake(); }
     }
   }};

@@ -37,7 +37,7 @@ function thenNow() {
 // The flat version of the 1860s: woods, farms and lesser roads from the Army’s survey.
 let eraIn = null, farms = [];
 function era() {
-  eraIn ||= fetch('era.json?v=34a86912a1').then(r => r.json()).then(d => {
+  eraIn ||= fetch('era.json?v=c5742a6755').then(r => r.json()).then(d => {
     const ll = p => p.map(([x, z]) => [39.18 - z / 111132, -78.16 + x / (111320 * Math.cos(39.18 * Math.PI / 180))]), o = {renderer: roadsR, pane: 'roads', interactive: false};
     const box = ([x, z, a, w, h]) => { const c = Math.cos(a * Math.PI / 180) / 2, s = Math.sin(a * Math.PI / 180) / 2; return [ll([[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => [x + c * w * i - s * h * j, z + s * w * i + c * h * j]))]; }, inTown = m => [...d.town.slice(0, d.traced), ...d.marks.filter(q => q[0] !== 'ruin').map(q => [...q.slice(2, 8), [0, 1, 4][q[8]]])].filter(t => m === ([0, 6].includes(t[6]) ? 0 : t[6] === 4 ? 2 : 1)).map(box);
     LK.era = L.featureGroup([L.polygon(d.creek.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...['#a0523f', '#b59a5c', '#7d8790'].map((c, m) => L.polygon(inTown(m), {...o, stroke: false, fill: true, fillColor: c, fillOpacity: .8})), L.polygon(d.woods.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#56733a', fillOpacity: .45}), L.polyline(d.roads.filter(r => r[0] === 'r').map(r => ll(r[1])), {...o, color: C.old, weight: 1.4, opacity: .75}), L.polyline([...d.streets, d.lane].map(ll), {...o, color: C.old, weight: 1.8, opacity: .8}), L.polyline(ll(d.rail), {...o, color: '#3b3b3b', weight: 2, dashArray: '6 4'}), L.polyline(d.stone.map(ll), {...o, color: '#3b3b3b', weight: 2.2}), L.polygon(d.ponds.map(w => [ll(w)]), {...o, stroke: false, fill: true, fillColor: '#4f7f8e', fillOpacity: .8}), ...d.farms.filter(f => f[1] !== 'n').map(f => L.circleMarker(ll([[f[2], f[3]]])[0], {...o, radius: 2.6, stroke: false, fill: true, fillColor: '#14191c', fillOpacity: .85}))]);
@@ -762,7 +762,7 @@ $('held').onclick = e => { if (e.target.closest('.shut')) then_(); };
 // ---- 3D view ----
 let wait3 = null;
 const standBtn = at => `<button class="to3" data-stand="${at.join()}">Stand here in 3D</button>`;
-const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=34a86912a1'; s.onload = y; s.onerror = n; document.head.append(s); });
+const load = u => new Promise((y, n) => { const s = document.createElement('script'); s.src = u + '?v=c5742a6755'; s.onload = y; s.onerror = n; document.head.append(s); });
 const camera3 = () => { const c = map.getCenter(), v = view(), s = map.getSize(), q = map.containerPointToLatLng([(v.l + s.x - v.r) / 2, (v.t + s.y - v.b) / 2]); return [q.lat, q.lng, 40075016 * Math.cos(c.lat * Math.PI / 180) / 2 ** (map.getZoom() + 8) * s.y / .8284]; };
 // Turns the 3D view on or off. It carries the same place, scale and battle step across.
 async function three(on = !land?.on) {
@@ -812,7 +812,7 @@ tour = window.Tour?.({$, esc, map, calm, num, long, P, PLACES, PICS, SRC, EVENTS
 
 // ---- start ----
 face(); chips(); setDay(day); flyEvent(ev);
-const rowsIn = fetch('map.json?v=34a86912a1').then(r => r.json()).then(rows => {
+const rowsIn = fetch('map.json?v=c5742a6755').then(r => r.json()).then(rows => {
   const g = {};
   for (const r of rows) {
     if (r.k in W) (g[r.k === 'w' && r.n === 'Town Run' ? 'run' : r.k] ||= []).push(...r.l);
@@ -827,7 +827,7 @@ const rowsIn = fetch('map.json?v=34a86912a1').then(r => r.json()).then(rows => {
   }
   weights(); labels(); const h = hold(day)[1]; LK.city.setStyle({color: COL[h], fillColor: COL[h]}); return rows;
 }).catch(() => []);
-fetch('addresses.csv?v=34a86912a1').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
+fetch('addresses.csv?v=c5742a6755').then(r => r.text()).then(x => { addr = x.trim().split('\n').slice(1).map(l => { const [s, z, raw] = l.split(','); return {s, z, raw, w: norm(s)}; }); }).catch(() => {});
 const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0); dem = {w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data}; Moves.height = Fire.height = (x, z) => height(...Moves.LL(x, z)); }; im.src = 'elevation.png';
 marks();
 }

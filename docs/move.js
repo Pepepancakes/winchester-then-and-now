@@ -109,7 +109,7 @@ window.Moves = (() => {
   const hits = (a, b, poly, open) => { for (let i = open ? 1 : 0; i < poly.length; i++) if (cross(a, b, poly[i], poly[(i || poly.length) - 1])) return true; return false; };
   const inWoods = (x, z) => woods.some(w => x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1 && inPoly(w.p, x, z));
   const setup = (D, rows) => { G = graph(D); SG = rows ? water(rows) : null; FD = null; town = D.edge; woods = D.woods.map(p => ({p, x0: Math.min(...p.map(q => q[0])), x1: Math.max(...p.map(q => q[0])), z0: Math.min(...p.map(q => q[1])), z1: Math.max(...p.map(q => q[1]))})); gen++; };
-  const load = () => loading ||= Promise.all([fetch('era.json?v=34a86912a1').then(r => r.json()), fetch('map.json?v=34a86912a1').then(r => r.json()).catch(() => null)]).then(([D, rows]) => setup(D, rows)).catch(() => {});
+  const load = () => loading ||= Promise.all([fetch('era.json?v=c5742a6755').then(r => r.json()), fetch('map.json?v=c5742a6755').then(r => r.json()).catch(() => null)]).then(([D, rows]) => setup(D, rows)).catch(() => {});
 
   // ---- streams ----
   // Every piece of every creek and run, in a grid of 120 m squares. hit() lists where the straight line a-b crosses water.
