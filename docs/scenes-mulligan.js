@@ -29,18 +29,57 @@ SCENES.orders = {
   cams: {main: [[0, {on: 'mul', d: 12, yaw: 150, p: 8}], [14, {on: 'mul', d: 15, yaw: 120, p: 9, cut: 8}], [44, {on: 'mul', d: 26, yaw: 172, p: 11, cut: 7}]],
     nugent: [[0, {on: 'nug', d: 10, yaw: 60, p: 8}], [20, {on: 'nug', d: 13, yaw: 120, p: 8, cut: 12}], [34, {on: 'nug', d: 11, yaw: 150, p: 7, cut: 6}]]}
 };
+// ---- between the orders and the wall ---- The fight by the old church, Hayes's line breaking east of the pike, and the way back over Hoge Run to the lane. Three pictures of one hour, with a cut at 32 and at 44.
+// On record: Mulligan reached the church, met Gordon and held behind a stone wall and the church; Breckinridge's men struck Hayes's left and his brigade broke for Pritchard's Hill; Mulligan's left brigade gave way; Harris took his regiments back to the wall along the lane; Gordon's men followed into the dry bed of Hoge Run. Ours: who stood where, how many, and every minute.
+SCENES.church = {
+  clear: [[-3130, 4062, 105], [-3060, 4046, 60], [-3195, 4090, 60]],
+  hide: ['mul', 'gor'],
+  bodies: [
+    // by the church: west of it, along two sides of the graveyard wall, and the left brigade in the open
+    {k: 'u', n: 100, ranks: 2, gap: .9, seed: 4, lag: 1.4, to: 31.9, fall: [[3, 30, .09]], track: [[-30, [-3104, 4506], 'fire', 188], [28, [-3104, 4506], 'run', 345, {line: 348, mix: ['run', 'low', 'run']}], [60, [-3130, 4405], 'stand', 345]]},
+    {k: 'u', n: 44, ranks: 2, gap: .95, seed: 7, lag: 1.6, to: 31.9, fall: [[5, 30, .08]], track: [[-30, [-2969.1, 4507.7], 'fire', 144], [29, [-2969.1, 4507.7], 'run', 335, {line: 324, mix: ['run', 'low', 'bolt']}], [60, [-3012, 4415], 'stand', 335]]},
+    {k: 'u', n: 30, ranks: 2, gap: .95, seed: 10, lag: 1.6, to: 31.9, fall: [[8, 30, .08]], track: [[-30, [-2998.8, 4508.2], 'fire', 234], [28.5, [-2998.8, 4508.2], 'run', 345, {line: 54, mix: ['run', 'low', 'bolt']}], [60, [-3025, 4412], 'stand', 345]]},
+    {k: 'u', n: 110, ranks: 2, gap: .85, seed: 13, lag: 2.6, to: 31.9, fall: [[4, 22, .1], [23, 32, .05]], track: [[-30, [-2886, 4478], 'fire', 176], [22.5, [-2886, 4478], 'run', 345, {line: 356, fan: 16, mix: ['run', 'bolt', 'run', 'low']}], [70, [-2926, 4325], 'stand', 345]]},
+    // Gordon's division comes on and fires
+    {k: 'c', n: 110, ranks: 2, gap: .95, seed: 5, lag: 1.4, to: 31.9, fall: [[4, 30, .07]], track: [[0, [-3120, 4634], 'march', 5], [9, [-3119, 4621], 'fire', 6], [29.5, [-3119, 4621], 'charge', 6], [60, [-3110, 4520], 'stand', 6]]},
+    {k: 'c', n: 90, ranks: 2, gap: .95, seed: 15, lag: 1.4, to: 31.9, fall: [[4, 30, .07]], track: [[0, [-2931, 4620], 'march', 334], [9, [-2937, 4608], 'fire', 334], [30, [-2937, 4608], 'charge', 334], [60, [-2975, 4530], 'stand', 334]]},
+    {k: 'c', n: 90, ranks: 2, gap: .95, seed: 25, lag: 1.5, to: 31.9, fall: [[4, 30, .06]], track: [[0, [-2862, 4618], 'march', 352], [8, [-2864, 4606], 'fire', 352], [24, [-2864, 4606], 'charge', 352], [60, [-2885, 4490], 'stand', 352]]},
+    // beyond the pike: Hayes, and Breckinridge's men on the end of his line
+    {k: 'u', n: 150, ranks: 2, gap: .95, seed: 33, lag: 2.4, to: 43.9, fall: [[11, 20, .16]], track: [[-30, [-2452, 4395], 'fire', 174], [17.5, [-2452, 4395], 'run', 322, {line: 354, fan: 22, mix: ['run', 'bolt', 'run', 'low']}], [80, [-2580, 4230], 'stand', 322]]},
+    {k: 'c', n: 130, ranks: 2, gap: .95, seed: 35, lag: 1.4, to: 43.9, track: [[0, [-2358, 4394], 'march', 276], [10.5, [-2373, 4392], 'fire', 276], [20, [-2373, 4392], 'charge', 276], [70, [-2490, 4360], 'stand', 290]]},
+    // over the run
+    {k: 'u', n: 74, ranks: 3, gap: 1.15, seed: 4, lag: 2, open: .8, from: 32, to: 43.9, track: [[30, [-3108, 4216], 'run', 345, {line: 345, mix: ['run', 'low', 'run']}], [48, [-3121, 4158], 'stand', 345]]},
+    {k: 'u', n: 60, ranks: 4, gap: 1.9, deep: 2.2, seed: 13, lag: 3, open: 1.6, from: 32, to: 43.9, track: [[29, [-3052, 4232], 'run', 340, {line: 340, mix: ['run', 'bolt', 'run', 'low', 'hurt']}], [52, [-3078, 4160], 'stand', 340]]},
+    {k: 'u', n: 14, ranks: 1, gap: 2.6, seed: 31, lag: 1.5, from: 32, to: 43.9, track: [[20, [-3092, 4240], 'fire', 184], [39, [-3092, 4240], 'bolt', 345], [60, [-3112, 4166], 'stand', 345]]},
+    {k: 'c', n: 120, ranks: 2, gap: 1, seed: 5, lag: 1.6, open: .4, from: 32, to: 43.9, track: [[28, [-3072, 4362], 'charge', 348], [50, [-3088, 4290], 'stand', 348]]},
+    // at the wall: the first are in place and hold their fire until the others are over it
+    {k: 'u', n: 92, ranks: 2, gap: 1.05, seed: 3, lag: 1.6, from: 44, track: [[40, [-3149.6, 4088.6], 'stand', 158], [57, [-3149.6, 4088.6], 'fire', 158]]},
+    {k: 'u', n: 44, ranks: 2, gap: 1.05, seed: 12, lag: 1.8, over: [[-3172, 4100.5], [-3150, 4094], [-3125, 4081.5], [-3072, 4055], [-3061, 4051]], from: 44, track: [[40, [-3095, 4103], 'run', 333.5, {line: 333.5, mix: ['run', 'low', 'run']}], [52.5, [-3112.5, 4070.5], 'stand', 153.5, {line: 333.5}], [58, [-3112.5, 4070.5], 'fire', 153.5, {line: 333.5}]]},
+    {k: 'u', n: 40, ranks: 2, gap: 1.05, seed: 16, lag: 2.2, over: [[-3172, 4100.5], [-3150, 4094], [-3125, 4081.5], [-3072, 4055], [-3061, 4051]], from: 44, track: [[42, [-3066, 4098], 'run', 333.5, {line: 333.5, mix: ['run', 'bolt', 'low']}], [56, [-3086, 4059.5], 'stand', 153.5, {line: 333.5}], [60, [-3086, 4059.5], 'fire', 153.5, {line: 333.5}]]},
+    {k: 'c', n: 110, ranks: 2, gap: .95, seed: 5, lag: 1.4, from: 44, track: [[40, [-3050, 4238], 'march', 338], [64, [-3062, 4206], 'stand', 336]]},
+    {k: 'c', n: 70, ranks: 2, gap: .95, seed: 15, lag: 1.4, from: 44, track: [[40, [-3173, 4274], 'march', 352], [64, [-3176, 4240], 'stand', 352]]}],
+  people: [
+    {id: 'mul', k: 'uc', name: 'Col. Mulligan', side: 'u', as: 'qc', seed: 0.08, track: [[0, [-3012, 4472], 'urge', 176], [9, [-3012, 4472], 'walk'], [16, [-2990, 4466], 'stand', 110], [23, [-2990, 4466], 'urge', 150], [31.9, [-2990, 4466], 'urge', 150], [32, [-3084, 4206], 'urge', 190], [37, [-3084, 4206], 'trot'], [43.9, [-3094, 4176], 'trot'], [44, [-3045, 4076], 'trot'], [51, [-3046, 4045], 'trot'], [54, [-3056, 4036], 'urge', 190], [62, [-3056, 4036], 'trot'], [76, [-3042, 3986], 'stand', 200]]},
+    {id: 'nug', k: 'uc', name: 'Lt. James Nugent', side: 'u', seed: .149, track: [[0, [-3008.4, 4470.5], 'stand', 180], [9.5, [-3008.4, 4470.5], 'walk'], [16.5, [-2986.5, 4463.5], 'stand', 120], [31.9, [-2986.5, 4463.5], 'stand', 160], [32, [-3080, 4202], 'stand', 200], [37.3, [-3080, 4202], 'trot'], [43.9, [-3090, 4173], 'trot'], [44, [-3041.5, 4070], 'trot'], [50, [-3043, 4043], 'trot'], [54, [-3052, 4033], 'stand', 190]]},
+    {id: 'ens', k: 'u', seed: .31, track: [[0, [-2984.6, 4503], 'carry', 180], [28, [-2984.6, 4503], 'carrywalk'], [31.9, [-2992, 4489], 'carrywalk'], [32, [-3106, 4212], 'carrywalk'], [43.9, [-3114, 4176], 'carrywalk'], [44, [-3107, 4084], 'carrywalk'], [50.5, [-3115, 4070.5], 'carry', 156]]},
+    {id: 'cb', k: 'c', name: 'Gordon’s men', side: 'c', seen: 260, seed: .3, track: [[0, [-2931, 4618.5], 'carrywalk', 334], [9, [-2937, 4606.5], 'carry', 334], [30, [-2937, 4606.5], 'carrywalk', 334], [31.9, [-2939, 4602], 'carrywalk', 334], [32, [-3074, 4347], 'carrywalk', 348], [43.9, [-3082.5, 4308], 'carrywalk', 348], [44, [-3052, 4231], 'carrywalk', 338], [64, [-3062.8, 4204], 'carry', 336]]},
+    {id: 'hay', k: 'uc', name: 'Hayes’s brigade', side: 'u', seen: 260, seed: .62, from: 9, to: 31.9, track: [[0, [-2448, 4382], 'urge', 174], [18, [-2448, 4382], 'trot'], [50, [-2530, 4290], 'stand', 322]]},
+    {id: 'hen', k: 'u', seed: .36, to: 31.9, track: [[0, [-2452, 4397], 'carry', 174], [18, [-2452, 4397], 'carrywalk'], [60, [-2540, 4280], 'carry', 322]]},
+    {id: 'web', k: 'c', name: 'Breckinridge’s men', side: 'c', seen: 260, seed: .44, from: 9, to: 31.9, track: [[0, [-2360, 4394], 'carrywalk', 276], [10.5, [-2375, 4392], 'carry', 276], [20, [-2375, 4392], 'carrywalk', 276], [70, [-2492, 4360], 'carry', 290]]}],
+  flags: [{kind: 'green', by: [[0, 'ens']]}, {kind: 'union', by: [[0, 'hen']]}, {kind: 'battle', by: [[0, 'web']]}, {kind: 'battle', by: [[0, 'cb']]}],
+  cams: {main: [[0, {on: 'mul', d: 15, yaw: 172, p: 9}], [8, {at: [-2990, 4500], d: 42, yaw: 178, p: 11, cut: 5}], [10.5, {at: [-2425, 4394], d: 78, yaw: 102, p: 9, cut: .05}], [22, {at: [-2892, 4466], d: 34, yaw: 168, p: 9, cut: .05}], [28, {on: 'mul', d: 24, yaw: 196, p: 10, cut: 3}], [32, {at: [-3090, 4196], d: 30, yaw: 176, p: 10, cut: .05}], [44, {at: [-3104, 4072], d: 21, yaw: 172, p: 11, cut: .05}], [64, {at: [-3104, 4074], d: 24, yaw: 166, p: 10, cut: 18}]]}
+};
 // ---- the stone wall ---- One scene for three stops: 0 he rides up, 31.5 he is hit, 38 to 46 helped down and hit again, 48 they try to carry him, 64 his last command, 71 to 81 the colors and Nugent, 84 the men go, 97 the Confederates are over the wall.
 SCENES.wall = {
   clear: [[-3130, 4062, 105], [-3060, 4046, 60], [-3195, 4090, 60]],
   hide: ['mul', 'gor'],
   bodies: [
-    // the 23rd Illinois and the others behind the wall, and some still coming in
+    // the 23rd Illinois and the others behind the wall
     {k: 'u', n: 92, ranks: 2, gap: 1.05, seed: 3, lag: 1.6, fall: [[10, 84, .17], [85, 100, .1]], track: [[-30, [-3149.6, 4088.6], 'fire', 158], [84, [-3149.6, 4088.6], 'run', 330, {fan: 26, mix: ['run', 'run', 'bolt', 'low', 'bolt']}], [118, [-3205, 3995], 'stand', 330, {hide: 1}]]},
     {k: 'u', n: 96, ranks: 2, gap: 1.05, seed: 12, lag: 1.8, fall: [[6, 84, .2], [85, 100, .1]], track: [[-30, [-3097.8, 4066.0], 'fire', 153.5], [83, [-3097.8, 4066.0], 'run', 335, {fan: 24, mix: ['run', 'bolt', 'run', 'low', 'bolt']}], [117, [-3142, 3968], 'stand', 335, {hide: 1}]]},
-    {k: 'u', n: 26, ranks: 2, gap: 3, open: 2.4, seed: 21, lag: 3, fall: [[4, 14, .2]], track: [[0, [-3050, 4105], 'run', 318, {mix: ['run', 'bolt', 'low']}], [13, [-3078, 4066], 'run'], [22, [-3092, 4046], 'duck', 155], [60, [-3092, 4046], 'bolt'], [80, [-3120, 3985], 'stand', 340, {hide: 1}]]},
     // Gordon's men in front, and others round the left of the line
-    {k: 'c', n: 110, ranks: 2, gap: .95, seed: 5, lag: 1.4, fall: [[10, 92, .1]], track: [[0, [-3060, 4226], 'march', 336], [18, [-3070.5, 4202.5], 'fire', 336], [62, [-3070.5, 4202.5], 'march', 336], [78, [-3080, 4181], 'fire', 336], [85, [-3080, 4181], 'charge', 336, {fan: 3}], [113, [-3120, 4093], 'stand', 336]]},
-    {k: 'c', n: 70, ranks: 2, gap: .95, seed: 15, lag: 1.4, fall: [[10, 90, .08]], track: [[0, [-3176, 4262], 'march', 352], [20, [-3180, 4234], 'fire', 352], [84, [-3180, 4234], 'charge', 352], [110, [-3191, 4156], 'fire', 352]]},
+    {k: 'c', n: 110, ranks: 2, gap: .95, seed: 5, lag: 1.4, fall: [[10, 92, .1]], track: [[0, [-3062, 4206], 'march', 336], [18, [-3072, 4182], 'fire', 336], [62, [-3072, 4182], 'march', 336], [78, [-3080, 4164], 'fire', 336], [87, [-3080, 4164], 'charge', 336, {fan: 3}], [113, [-3120, 4093], 'stand', 336]]},
+    {k: 'c', n: 70, ranks: 2, gap: .95, seed: 15, lag: 1.4, fall: [[10, 90, .08]], track: [[0, [-3176, 4240], 'march', 352], [20, [-3180, 4212], 'fire', 352], [84, [-3180, 4212], 'charge', 352], [106, [-3189, 4148], 'fire', 352]]},
     {k: 'c', n: 66, ranks: 2, gap: .95, seed: 25, lag: 1.5, fall: [[10, 90, .08]], track: [[0, [-2955, 4128], 'march', 292], [22, [-2984, 4116], 'fire', 292], [82, [-2984, 4116], 'charge', 292], [110, [-3060, 4074], 'fire', 300]]}],
   people: [
     {id: 'mul', k: 'uc', name: 'Col. Mulligan', side: 'u', as: 'qc', seed: 0.08, to: 40, track: [[0, [-3042, 3986], 'gallop', null, {bare: 0}], [11.5, [-3106, 4050], 'trot', null, {bare: 1}], [14, [-3110.5, 4054], 'urge', 190, {bare: 1}], [20, [-3110.5, 4054], 'walk', null, {bare: 1}], [29, [-3123.5, 4060], 'urge', 170, {bare: 1}], [31.6, [-3123.5, 4060], 'rear', 170, {bare: 1}], [33.3, [-3123.5, 4060], 'slump', 170, {bare: 1}]]},
@@ -68,7 +107,7 @@ SCENES.wall = {
     main: [[0, {on: 'mul', d: 19, yaw: 212, p: 9}], [14, {on: 'mul', d: 12, yaw: 200, p: 8, cut: 7}], [33, {on: 'mul', d: 8.5, yaw: 205, p: 8, cut: 6}], [42, {on: 'mfoot', d: 8, yaw: 215, p: 13, cut: 4}], [54, {on: 'mfoot', d: 10, yaw: 185, p: 14, cut: 6}], [63, {on: 'mfoot', d: 6.5, yaw: 205, p: 13, cut: 6}], [72, {on: 'nug', d: 8.5, yaw: 200, p: 9, cut: 5}], [84, {at: [-3117, 4063], d: 17, yaw: 200, p: 13, cut: 5}], [96, {at: [-3121, 4058], d: 15, yaw: 185, p: 13, cut: 9}]],
     cellar: [[0, {at: [-3168, 4064], d: 34, yaw: 285, p: 10}], [40, {at: [-3166, 4066], d: 26, yaw: 298, p: 8, cut: 30}], [84, {at: [-3160, 4066], d: 40, yaw: 312, p: 12, cut: 12}]]}
 };
-SCENES.wall.people.push({id: 'cb', k: 'c', seed: .3, track: [[0, [-3060.8, 4224], 'carrywalk', 336], [18, [-3071.5, 4200], 'carry', 336], [62, [-3071.5, 4200], 'carrywalk', 336], [78, [-3081, 4179], 'carry', 336], [85, [-3081, 4179], 'carrywalk', 336], [113, [-3121, 4088], 'carry', 336]]});
+SCENES.wall.people.push({id: 'cb', k: 'c', name: 'Gordon’s men', side: 'c', seen: 260, hush: 86, seed: .3, track: [[0, [-3062.8, 4204], 'carrywalk', 336], [18, [-3073, 4180], 'carry', 336], [62, [-3073, 4180], 'carrywalk', 336], [78, [-3081, 4162], 'carry', 336], [87, [-3081, 4162], 'carrywalk', 336], [113, [-3121, 4088], 'carry', 336]]});
 // ---- the same hour from the other side ---- Sgt. John Worsham, 21st Virginia, One of Jackson's Foot Cavalry (1912), pp. 245-247. He names the old church and its burial ground; which fence, and where each man stood, is ours.
 SCENES.worsham = {
   hide: ['mul', 'gor'],

@@ -142,6 +142,8 @@ function buildGround() {
 // ---- roads, creeks and the old maps, painted onto the ground ----
 const WIDE = {W: 0, w: 5, r: 7, x: 4, s: 9, p: 10, t: 12, m: 14}, PAINT = {W: '#4f7f8e', w: '#4f7f8e', x: '#4a4a46', old: '#8a6a45'};
 let rows = [];
+// Hoge Run was a dry bed when Gordon's men followed it on July 24, 1864 (Essential Civil War Curriculum), so that day it and the two brooks that join it at Kernstown are drawn as one.
+const DRY = '1864-07-24', parched = r => r.k === 'w' && (r.n === 'Hoge Run' || !r.n && r.l.some(l => l.some(q => q[0] > 39.1375 && q[0] < 39.1445 && q[1] > -78.2005 && q[1] < -78.187))); let dried = null;
 function paint(c, b, boost) {
   const g = c.getContext('2d', c === tight.c ? {willReadFrequently: true} : undefined), sx = c.width / b.w, sz = c.height / b.h; g.clearRect(0, 0, c.width, c.height); g.lineCap = g.lineJoin = 'round';
   const then = ctx.then(), survey = then && era, line = l => { g.beginPath(); l.forEach((q, i) => g[i ? 'lineTo' : 'moveTo']((X(q[1]) - b.x) * sx, (Z(q[0]) - b.z) * sz)); };
@@ -154,7 +156,7 @@ function paint(c, b, boost) {
       line(l);
       if (k === 'W') { g.fillStyle = PAINT.W; g.fill(); continue; }
       const w = (k === 'old' ? 9 : WIDE[k]) * boost;
-      g.strokeStyle = PAINT[k] || '#c9c5b8'; g.lineWidth = Math.max(w * sx, .8); g.stroke();
+      const bare = dried && parched(r); g.strokeStyle = bare ? '#8c7a58' : PAINT[k] || '#c9c5b8'; g.lineWidth = Math.max(w * sx, .8); g.stroke(); if (bare) { g.strokeStyle = '#a3926e'; g.lineWidth = Math.max(w * .45 * sx, .5); g.stroke(); }
     }
   }
 }
@@ -196,7 +198,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=9c56e5a085').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=34a86912a1').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash, rows}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -1285,7 +1287,7 @@ function hint() { if (hinted) return; hinted = true; tip3.hidden = false; setTim
 // Called at every battle step: set the hour, and move or turn toward the action.
 function step(pts, camera) {
   aimLight();
-  if (era?.date(ctx.date().slice(0, 10)) && ctx.then()) paintWide();
+  { const d = ctx.date().slice(0, 10), turned = era?.date(d), dry_ = d === DRY; if ((turned || dry_ !== !!dried) && ctx.then()) { dried = dry_; paintWide(); } }
   for (const s of spots) if (LATER[s.p.id] || s.p.later) { const t = s.p.later ? nameOn(s.p, ctx.date()) : s.p.n + (ctx.date().slice(0, 7) < LATER[s.p.id] ? `, not built until ${LATER[s.p.id].slice(0, 4)}` : ''); if (s.el.lastChild.data !== t) s.el.lastChild.data = t; }
   dirty = true; ui(); if (on && ctx.bt() && mode === 'air' && !ctx.touring?.()) hint(); if (!camera || !on) return;
   if (mode === 'air') { if (!follow && !glide?.then) focus() || frame(pts); } else if (!touched && !glide) { const s = fight(); if (s) { const f = yawView, t = short(bearing(me.x, me.z, s.x, s.z) - f), p = pitch; tween(1100, k => { yawView = f + t * k; pitch = mix(p, .01, k); }); } }
@@ -1388,7 +1390,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=9c56e5a085'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=34a86912a1'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
