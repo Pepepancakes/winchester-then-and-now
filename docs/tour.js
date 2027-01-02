@@ -16,7 +16,7 @@ window.Happens = (() => {
       if (had) { if (n === 0) { had.lo = Math.min(had.lo, lo); had.to = Math.max(had.to, e.scene.to); } return; }
       if (window.SCENES?.[id]) l.push({id, story: st.id, stop, eye: n - 1, name: e.t, lo, to: e.scene.to});
     }));
-    for (const l of Object.values(m)) for (const q of l) { const v = window.SCENES?.[q.id]?.live; if (v) q.to = Math.min(q.to, v.to); } for (const l of Object.values(m)) for (const q of l) [q.x, q.z, q.yaw] = spot(q.id, window.SCENES?.[q.id]?.live?.look ?? (q.lo + q.to) / 2);
+    for (const l of Object.values(m)) for (const q of l) { const v = window.SCENES?.[q.id]?.live; if (v) q.to = Math.min(q.to, v.to); } for (const l of Object.values(m)) for (const q of l) [q.x, q.z, q.yaw] = spot(q.id, window.SCENES?.[q.id]?.live?.look ?? (q.lo + q.to) / 2); for (const l of Object.values(m)) for (const q of l) { const s = window.SCENES?.[q.id]?.live?.shift; if (s) { q.x += s[0]; q.z += s[1]; } }
     return m;
   };
   return (id, i) => (all ||= list())[id + ':' + i] || [];

@@ -16,7 +16,7 @@ const ACT = {stand: [0], march: [57, 'go', 1.42], run: [58, 'go', 1.68], charge:
 const RIDE = {stand: [0, 'loop', 9], walk: [1, 'go', 1.448], trot: [16, 'go', 2.5], gallop: [10, 'go', 4.2], urge: [13, 'loop', 2.4], slump: [14, 'loop', 3], empty: [15, 'loop', 6], rear: [9, 'once', 1.7], lead: [1, 'go', 1.448], bolt: [7, 'go', 4.2]};
 const SHOT = 20; // seconds between a man's shots, as in the battles
 
-// In a battle a scene can stop short of its end: live: {hold: the second at which its people stay where they are, still firing, until the battle goes on, to: when it counts as seen}. over: how long they have been holding. What is marked only is drawn in the story alone, where the battle has units of its own for it.
+// In a battle a scene can stop short of its end: live: {hold: the second at which its people stay where they are, still firing, until the battle goes on, to: when it counts as seen, shift: metres east and south that its people stand from their places in the story, to be behind the battle's own line}. over: how long they have been holding. What is marked only is drawn in the story alone, where the battle has units of its own for it.
 let over = 0; const held_ = () => cue?.live && S?.live?.hold || 1e9, offstage = a => a.only && !!cue?.live || !!S?.guest && !!S.stay && !S.stay.has(a);
 // One battle at every distance: inside a battle whose own units stand here (hide names them), the scene is a guest. The battle keeps its lines, guns, walls and fences, and the scene adds only the people it names, those who come within 8 m of them (who hold a horse, carry a stretcher or a flag), and the flags they carry. stay: these.
 let waits = false; // the scene has run as far as the reading allows: whoever was walking stands until it goes on
@@ -28,7 +28,7 @@ function ready(a, mounted) {
 }
 const R = {};
 function on(a, at, o = R) {
-  const k = a.keys; let i = 0; while (i < k.length - 1 && k[i + 1].at <= at) i++; const c = k[i], n = k[i + 1], f = n && c.moves ? clamp((at - c.at) / (n.at - c.at), 0, 1) : 0; if (n && c.moves) { o.x = c.x + (n.x - c.x) * f; o.z = c.z + (n.z - c.z) * f; } else { o.x = c.x; o.z = c.z; }
+  const k = a.keys; let i = 0; while (i < k.length - 1 && k[i + 1].at <= at) i++; const c = k[i], n = k[i + 1], f = n && c.moves ? clamp((at - c.at) / (n.at - c.at), 0, 1) : 0; if (n && c.moves) { o.x = c.x + (n.x - c.x) * f; o.z = c.z + (n.z - c.z) * f; } else { o.x = c.x; o.z = c.z; } if (S?.guest && S.live?.shift) { o.x += S.live.shift[0]; o.z += S.live.shift[1]; }
   const pr = k[i - 1]; o.yaw = pr ? pr.yaw + short(c.yaw - pr.yaw) * sm01(0, c.turn || .6, at - c.at) : c.yaw; o.k = c; o.i = i; o.age = at - c.at; o.go = c.d * f + c.D; o.sp = c.moves && f < 1 && !waits && at >= k[0].at ? c.d / (n.at - c.at) : 0; o.left = n ? n.at - at : 99; o.f = f; return o;
 }
 function phase(A, o, seed, tall) { const [, how, n] = A; if (how === 'go') { const v = o.go / (n * tall) + seed; return v - Math.floor(v); } if (how === 'loop') { const v = clock / n + seed; return v - Math.floor(v); } if (how === 'once') return clamp(o.age / (n || FALLT[A[0] - 20] || 1), 0, 1); if (how === 'still') return n; return 0; }
