@@ -32,7 +32,7 @@ SCENES.orders = {
 // ---- between the orders and the wall ---- The fight by the old church, Hayes's line breaking east of the pike, and the way back over Hoge Run to the lane. Three pictures of one hour, with a cut at 32 and at 44.
 // On record: Mulligan reached the church, met Gordon and held behind a stone wall and the church; Breckinridge's men struck Hayes's left and his brigade broke for Pritchard's Hill; Mulligan's left brigade gave way; Harris took his regiments back to the wall along the lane; Gordon's men followed into the dry bed of Hoge Run. Ours: who stood where, how many, and every minute.
 SCENES.church = {
-  live: {hold: 21.5, to: 40, look: 9}, /* inside the battle they stay at the church: the units show Hayes breaking and the way back */
+  live: {hold: 21.5, to: 40, look: 9, shift: [0, -50]}, /* inside the battle they stay at the church: the units show Hayes breaking and the way back */
   clear: [[-3130, 4062, 105], [-3060, 4046, 60], [-3195, 4090, 60]],
   hide: ['mul', 'gor'],
   bodies: [
