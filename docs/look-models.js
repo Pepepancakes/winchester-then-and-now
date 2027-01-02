@@ -323,8 +323,8 @@ const FRAG = `uniform vec3 sun,sunC,amb,fogC;uniform float fogD;uniform vec4 lkF
 #include <lk_pars>
 void main(){vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;vec3 v=normalize(cameraPosition-vW);float d=dot(n,sun),sh=lkShade(vW,n),l=max(0.,d)*sh;
  vec3 b=vC;float seed=vS,nearK=1.-smoothstep(25.,70.,vFar);
- // the face: eyes, brows, a mouth, and the moustache, beard or whiskers of the day, painted on the front of the head; one of eight, by the man
- if(vF.z>.5&&nearK>0.){float k=floor(fract(seed*53.7)*8.);vec2 u=clamp(vF.xy,.02,.98);vec4 f=texture2D(faceTex,(vec2(mod(k,4.),floor(k*.25))+u)/vec2(4.,2.));b=mix(b,b*.72,f.b*nearK);b=mix(b,vH,f.g*nearK);b=mix(b,vec3(.02,.016,.014),f.r*nearK);}
+ // the face: eyes, brows, a mouth, and the moustache, beard or whiskers of the day, painted on the front of the head; one of eight, by the man; the ninth is Col. Mulligan's
+ if(vF.z>.5&&nearK>0.){float k=abs(seed-.08)<.00002?8.:floor(fract(seed*53.7)*8.);vec2 u=clamp(vF.xy,.02,.98);vec4 f=texture2D(faceTex,(vec2(mod(k,4.),floor(k*.25))+u)/vec2(4.,3.));b=mix(b,b*.72,f.b*nearK);b=mix(b,vH,f.g*nearK);b=mix(b,vec3(.02,.016,.014),f.r*nearK);}
  // cloth: it hangs in folds and creases across the limbs, and is never one even colour
  if(vK>.5&&vK<3.5||vK>6.5){float w1=lkN(vec2((vR.x+vR.z)*5.,vR.y*15.)+seed*31.),w2=lkN(vec2(vR.x*12.-vR.z*9.,vR.y*5.)+seed*17.);b*=1.+nearK*((w1-.5)*.3+(w2-.5)*.18);}
  vec3 c=b*(amb*(.7+.3*n.y)+sunC*(l+.06*max(0.,-d))+lkLamps(vW));
@@ -337,8 +337,8 @@ void main(){vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;vec3 v=normalize(camera
 
 // Eight faces of the 1860s, painted once on a small canvas: red is what is dark (eyes, the line of the mouth), green is what takes the man's hair colour (brows, moustache, beard, whiskers), blue is soft shade.
 function faceTex() {
-  const N = 128, c = document.createElement('canvas'); c.width = N * 4; c.height = N * 2; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-  for (let i = 0; i < 8; i++) { const ox = (i % 4) * N, oy = (1 - Math.floor(i / 4)) * N, X = u => ox + u * N, Y = v => oy + (1 - v) * N, r = j => hash(i * 9.7 + j * 3.3);
+  const N = 128, c = document.createElement('canvas'); c.width = N * 4; c.height = N * 3; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+  for (let i = 0; i < 9; i++) { const ox = (i % 4) * N, oy = (2 - Math.floor(i / 4)) * N, X = u => ox + u * N, Y = v => oy + (1 - v) * N, r = j => hash(i * 9.7 + j * 3.3);
     g.save(); g.beginPath(); g.rect(ox, oy, N, N); g.clip();
     const R = a => `rgba(255,0,0,${a})`, G = a => `rgba(0,255,0,${a})`, B = a => `rgba(0,0,255,${a})`, ell = (u, v, ru, rv, col, rot = 0) => { g.fillStyle = col; g.beginPath(); g.ellipse(X(u), Y(v), ru * N, rv * N, rot, 0, TAU); g.fill(); }, line = (pts, w, col) => { g.strokeStyle = col; g.lineWidth = w * N; g.beginPath(); pts.forEach(([u, v], j) => j ? g.lineTo(X(u), Y(v)) : g.moveTo(X(u), Y(v))); g.stroke(); };
     const ev = .6 + (r(1) - .5) * .02, sp = .175 + (r(2) - .5) * .03;
@@ -349,6 +349,7 @@ function faceTex() {
     line([[.5 - .085, .305], [.5, .315], [.5 + .085, .305]], .017, R(.75)); ell(.5, .27, .06, .018, B(.35));
     if (i === 1 || i === 2 || i === 7) line(i === 7 ? [[.5 - .16, .3], [.5 - .1, .365], [.5, .385], [.5 + .1, .365], [.5 + .16, .3]] : [[.5 - .13, .355], [.5, .38], [.5 + .13, .355]], .05, G(.95));
     if (i === 2) ell(.5, .2, .085, .1, G(.95));
+    if (i === 8) { line([[.5 - .17, .295], [.5 - .1, .345], [.5, .365], [.5 + .1, .345], [.5 + .17, .295]], .075, G(.95)); ell(.5, .238, .032, .03, G(.8)); } // Col. Mulligan (seed .08): a full moustache and a small tuft under the lip, cheeks, chin and jaw shaven
     if (i === 3) { g.fillStyle = G(.95); g.beginPath(); g.moveTo(X(0), Y(.56)); g.lineTo(X(.2), Y(.42)); g.lineTo(X(.36), Y(.37)); g.lineTo(X(.5), Y(.39)); g.lineTo(X(.64), Y(.37)); g.lineTo(X(.8), Y(.42)); g.lineTo(X(1), Y(.56)); g.lineTo(X(1), Y(0)); g.lineTo(X(0), Y(0)); g.fill(); g.globalCompositeOperation = 'source-over'; line([[.5 - .07, .3], [.5 + .07, .3]], .02, 'rgba(120,0,0,1)'); g.globalCompositeOperation = 'lighter'; }
     if (i === 4) for (const s of [-1, 1]) { g.fillStyle = G(.95); g.beginPath(); g.moveTo(X(.5 + s * .5), Y(.66)); g.lineTo(X(.5 + s * .34), Y(.6)); g.lineTo(X(.5 + s * .25), Y(.3)); g.lineTo(X(.5 + s * .34), Y(.14)); g.lineTo(X(.5 + s * .5), Y(.14)); g.fill(); }
     if (i === 6) { g.fillStyle = G(.3); g.fillRect(X(0), Y(.42), N, N * .42); }
@@ -634,7 +635,7 @@ function mounts({K, crowd, sets, mk, put, lodOf, over}) {
   horseClips(); still.clip('rest', 1, false, () => { const F = still.frame(); return F; });
   const hm = mk(horse), sm_ = mk(still), HT = K.HT;
   for (const u of [1, 0]) { const k = u ? 'uc' : 'cc'; sets[k] = [crowd(k + 0, horseMesh(u, 0), hm, 140, true), crowd(k + 1, horseMesh(u, 1), hm, 900, true), crowd(k + 2, horseMesh(u, 2), hm, 1600, false)]; }
-  for (const [k, O] of [['qc', {coat: GREEN, top: true, hair: DARK}], ['Qc', {hair: DARK}]]) sets[k] = [0, 1, 2].map(d => crowd(k + d, horseMesh(1, d, O), hm, 4, d < 2)); // Col. Mulligan: in his green shirt, and in his coat and cap
+  for (const [k, O] of [['qc', {coat: GREEN, top: true, hair: DARK}], ['Qc', {coat: GREEN, hair: DARK}]]) sets[k] = [0, 1, 2].map(d => crowd(k + d, horseMesh(1, d, O), hm, 4, d < 2)); // Col. Mulligan: in his green shirt, bareheaded, and with his cap on
   sets.ug = [0, 1, 2].map(d => crowd('ug' + d, gunMesh(false, d), sm_, d ? 200 : 60, d < 2)); sets.cg = [0, 1, 2].map(d => crowd('cg' + d, gunMesh(true, d), sm_, d ? 200 : 60, d < 2)); sets.limber = [0, 1].map(d => crowd('lim' + d, limberMesh(d), sm_, 80, true)); sets.limber.push(sets.limber[1]); const loose = crowd('loose', looseMesh(1), sm_, 900, true), cais = crowd('cais', caissonMesh(), sm_, 40, true), qc = new T.Quaternion(), vb = new T.Vector3(); let lim = null;
   const R = horse, st = R.clips.stand.start, stN = R.clips.stand_n.start;
   function place(k, x, y, z, q, s, ps = 0, ph = 0, seed = 0, how = 1, X = null) {
@@ -772,7 +773,7 @@ function scenery({K, LU, share, getQ}) {
       const mx = P.reduce((q, p) => q + p[0], 0) / P.length, mz = P.reduce((q, p) => q + p[1], 0) / P.length; for (const [x, z, h] of P) add(4 + fi, x, z, Math.atan2(z - mz, x - mx), h, 1, 1, 1, 0); });
     const regrid = () => { nearSet.src = new Float32Array(S); nearSet.grid.clear(); for (let i = 0; i < S.length; i += 9) { const k = Math.floor(S[i + 1] / 64) * 4099 + Math.floor(S[i + 2] / 64); let l = nearSet.grid.get(k); if (!l) nearSet.grid.set(k, l = []); l.push(i); } nearSet.at = null; };
     regrid();
-    fetch('era.json?v=6d94383128').then(r => r.json()).then(D => { for (const line of [D.rail, D.spur]) { if (!line) continue; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [c, d] = line[i], L = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(L / 6)), yaw = Math.atan2(d - b, c - a);
+    fetch('era.json?v=9c56e5a085').then(r => r.json()).then(D => { for (const line of [D.rail, D.spur]) { if (!line) continue; for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [c, d] = line[i], L = Math.hypot(c - a, d - b), n = Math.max(1, Math.round(L / 6)), yaw = Math.atan2(d - b, c - a);
       for (let j = 0; j < n; j++) { const t0 = j / n, t1 = (j + 1) / n, x0 = a + (c - a) * t0, z0 = b + (d - b) * t0, x1 = a + (c - a) * t1, z1 = b + (d - b) * t1, h0 = K.H(x0, z0), h1 = K.H(x1, z1); add(3, (x0 + x1) / 2, (z0 + z1) / 2, yaw, (h0 + h1) / 2 + .02, L / n, 1, 1, h1 - h0); } } } regrid(); }).catch(() => {});
     const mk = geo => { const g = geo; for (const [n, w] of [['iA', 4], ['iB', 4], ['iC', 3]]) { const at = new T.InstancedBufferAttribute(new Float32Array(CAPN * w).fill(1), w); at.setUsage(T.DynamicDrawUsage); g.setAttribute(n, at); } g.instanceCount = 0; const m = new T.Mesh(g, era.mats.obj); m.frustumCulled = false; m.visible = false; m.userData.lkSmall = 1; return m; };
     nearSet.meshes = [mk(wormGeo()), mk(boardGeo()), mk(wallGeo()), mk(trackGeo()), mk(gabionGeo())];

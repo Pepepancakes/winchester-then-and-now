@@ -4,10 +4,24 @@
   "entries": [
     {
       "date": "2027-01-01",
+      "about": "Presidents at Second Kernstown",
+      "suggested": "Mention that two future presidents, Rutherford B. Hayes and William McKinley, fought for the Union, and that a former Vice President, John Breckinridge, fought for the Confederacy.",
+      "status": "changed",
+      "result": "Correct. The battle’s card now names all three. Lt. McKinley, an aide to Hayes, was missing from the map. The battle now tells how Hayes sent him through heavy fire to order out the 13th West Virginia, which was still fighting alone in an orchard.",
+      "sources": [
+        [
+          "Wayside marker at Kernstown, Two Future Presidents",
+          "https://stonesentinels.com/less-known/battles-of-kernstown/two-future-presidents-wm/"
+        ]
+      ],
+      "credit": "Steve Chesley"
+    },
+    {
+      "date": "2027-01-01",
       "about": "Colonel Mulligan’s looks",
       "suggested": "Show him with longer hair, down to the middle of his neck, without a bald spot, and in the green shirt he wore at Second Kernstown to show his Irish heritage.",
       "status": "changed",
-      "result": "Correct. Wartime photographs show a full head of dark hair down to his collar, a moustache and a chin beard. A soldier of the 13th West Virginia remembered him that day with his coat off and his green shirt showing. The acted scenes now show him that way. In the first scene, earlier in the day, he still wears his coat and cap.",
+      "result": "Correct. Wartime photographs show a full head of dark hair down to his collar and a full moustache, with a small tuft under the lower lip and the rest of his chin shaven. A soldier of the 13th West Virginia remembered him that day with his coat off and his green shirt showing. The acted scenes now show him that way, with his cap on only in the first.",
       "sources": [
         [
           "Photograph of Col. Mulligan, Library of Congress",
@@ -25,7 +39,7 @@
       "about": "Hayes’s advance at Second Kernstown",
       "suggested": "General Crook also sent Rutherford B. Hayes’s brigade forward along the Valley Turnpike, on Mulligan’s left.",
       "status": "changed",
-      "result": "Correct. The story of Colonel Mulligan now says so, at “Orders to go forward.”",
+      "result": "Correct. The battle’s steps now say so, and so does the story of Colonel Mulligan, at “Orders to go forward.”",
       "sources": [
         [
           "HistoryNet, George Crook at the Battle of Kernstown",

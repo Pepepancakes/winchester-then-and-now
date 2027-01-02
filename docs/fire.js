@@ -6,10 +6,18 @@
 //     a line of foot 320 m (about 350 yards: rifle-muskets carried farther, but lines seldom opened fire beyond this),
 //     cavalry with carbines 275 m (300 yards), a battery 2,000 m (rifled guns bombarded at that distance; smoothbores reached less, heavy rifles more),
 //     the skirmishers of a line of foot 500 m from that line (they go some 100 m out in front and fire at longer range than a line does);
-//   in front of it: within 50 degrees of square to its line, on either face (a line can face about; a battery turns freely);
+//   in front of it: within 50 degrees of square to its line, on either face (a line can face about). A battery turns its pieces to what it fires at, but only so far:
+//     60 degrees from square to its line, measured to the point it lays on. Farther round, one piece would fire past the muzzle of the next, and the battery had to change front, which is a move;
 //   not behind a friendly unit: the shortest line of fire must not cross one of its own side that is more than 60 m off
 //     (closer than that the two stand in the same line). A battery fires over the heads of its own side except at canister reach;
 //   not guns that have been taken: a battery left on the field (f: 'lost') is nobody's target any more;
+//   in sight of the guns, for a battery: judged on the finer ground the 3D view draws (hills.png with hills1860.png, 20 m to the dot), from each gun's sight 1.4 m above the ground
+//     to a man's head 1.6 m above it at the part of the enemy's line nearest that gun. Ground more than 2 m above that straight line hides it from that gun (the heights are good to
+//     about that). If more than half the guns cannot see the nearest part, the battery looks at the ends, the middle and the quarters of the enemy's line and lays on the nearest of
+//     those that at least half its guns see; if there is none, that enemy is no target. So a battery behind a crest, or looking at a line behind one, is silent, and a battery on a
+//     crest fires over lower ground and over its own side to what it sees beyond. The 2020 laser survey of the ground agrees with these heights wherever the two were compared
+//     (build/lidsight.js). Woods are not counted: where the ground is clear but trees stood between, the picture may still show fire that a gunner there could not have aimed.
+//     Until the two height pictures are in (a moment after the page opens) the older rule below is used for batteries too.
 //   in sight: no hill standing in the way. The heights come from elevation.png, about 55 m to the dot, and the units' places are good to some tens of metres,
 //     so only a real hill counts: ground more than 4 m above the straight line between the two for muskets and carbines, more than 10 m for a battery,
 //     which was sited to see over the swells in front of it and whose shell came down from above.
@@ -32,9 +40,9 @@
 // So a unit that at the ordinary speeds is shown moving evenly, with skirmishers only, can in slow motion be seen to fire from a halt in the course of the same move.
 // These figures are our own choice of round numbers, not a record of any one fight.
 window.Fire = (() => {
-  const RANGE = {foot: 320, cav: 275, guns: 2000, skirm: 500, can: 330, arc: 50, same: 60, rise: 4, riseGuns: 10, woods: 60, near: 150, share: .5};
-  const COS = Math.cos(RANGE.arc * Math.PI / 180), RAD = Math.PI / 180, X = lng => (lng + 78.16) * 86291.37, Z = lat => (39.18 - lat) * 111132;
-  let height = null, gen = 0;
+  const RANGE = {foot: 320, cav: 275, guns: 2000, skirm: 500, can: 330, arc: 50, same: 60, arcGuns: 60, rise: 4, riseGuns: 10, riseFine: 2, sight: 1.4, mark: 1.6, woods: 60, near: 150, share: .5};
+  const COSG = Math.cos(RANGE.arcGuns * Math.PI / 180), COS = Math.cos(RANGE.arc * Math.PI / 180), RAD = Math.PI / 180, X = lng => (lng + 78.16) * 86291.37, Z = lat => (39.18 - lat) * 111132;
+  let height = null, gen = 0, fine = null;
   const ends = u => { const c = Math.cos(u.a) * u.len / 2, s = -Math.sin(u.a) * u.len / 2; return [u.x - c, u.z - s, u.x + c, u.z + s]; };
   // nearest points of two line segments: [distance, px, pz (on a), qx, qz (on b)]. Where two lines run side by side the middle of the stretch
   // on which they face each other is given rather than an end, so that the line of fire drawn between them is a fair one.
@@ -59,6 +67,37 @@ window.Fire = (() => {
     for (let i = 1; i < n; i++) { const t = i / n; if (height(px + (qx - px) * t, pz + (qz - pz) * t) > h0 + (h1 - h0) * t + rise) return false; }
     return true;
   }
+  // ---- a battery's view of its target ----
+  // The finer ground: the heights the 3D view draws (hills.png with the earthworks and cuts of hills1860.png, 20 m to the dot), read the way site/land.js reads them.
+  // The page loads the two pictures here; build/sim.js hands the same heights over (build/terrain.js). Until they are in, a battery is judged by the coarser rule above.
+  const NEARBOX = {n: 39.295, s: 39.065, w: -78.30, e: -78.02};
+  function grid(a, c) { const w = a.w, h = a.h, v = new Float32Array(w * h); for (let i = 0; i < w * h; i++) v[i] = (a.d[i * 4] * 256 + a.d[i * 4 + 1]) / 10 - 100 + (c ? (c.d[i * 4] * 256 + c.d[i * 4 + 1]) / 10 - 100 : 0);
+    const x0 = X(NEARBOX.w), x1 = X(NEARBOX.e), z0 = Z(NEARBOX.n), z1 = Z(NEARBOX.s), dx = (x1 - x0) / w, dz = (z1 - z0) / h, at = (i, j) => v[(j < 0 ? 0 : j >= h ? h - 1 : j) * w + (i < 0 ? 0 : i >= w ? w - 1 : i)];
+    return (x, z) => { const p = (x - x0) / dx - .5, q = (z - z0) / dz - .5, i = Math.floor(p), j = Math.floor(q), e = p - i, f = q - j; return (at(i, j) * (1 - e) + at(i + 1, j) * e) * (1 - f) + (at(i, j + 1) * (1 - e) + at(i + 1, j + 1) * e) * f; }; }
+  if (typeof Image !== 'undefined' && typeof document !== 'undefined') { const rd = src => new Promise((y, n) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d', {willReadFrequently: true}); x.drawImage(im, 0, 0); y({w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data}); }; im.onerror = n; im.src = src; });
+    Promise.all([rd('hills.png'), rd('hills1860.png').catch(() => null)]).then(([a, c]) => { if (!fine) { fine = grid(a, c && c.w === a.w && c.h === a.h ? c : null); gen++; gunKept.clear(); } }).catch(() => {}); }
+  // The guns of a battery as site/land.js places them: in one row at equal intervals along the recorded line.
+  function pieces(u) { const n = Math.max(2, Math.min(u.guns || 2, Math.floor(u.len / 4.4) + 1)), pitch = Math.max(u.len, 4.4 * (n - 1)) / Math.max(1, n - 1), ax = Math.cos(u.a), az = -Math.sin(u.a), o = []; for (let i = 0; i < n; i++) { const w = (i - (n - 1) / 2) * pitch; o.push(u.x + ax * w, u.z + az * w); } return o; }
+  // How far the ground stands above the straight line from a gun's sight (1.4 m above the ground at p) to a man's head (1.6 m above it at q), looked at every 10 m and leaving out
+  // the first and last 15 m; stops as soon as it is more than `rise`. 0 when the line is clear.
+  function over(px, pz, qx, qz, rise, all) { const d = Math.hypot(qx - px, qz - pz); if (d < 40) return 0; const h0 = fine(px, pz) + RANGE.sight, h1 = fine(qx, qz) + RANGE.mark; let worst = 0;
+    for (let t = 15; t < d - 15; t += 10) { const k = t / d, o = fine(px + (qx - px) * k, pz + (qz - pz) * k) - (h0 + (h1 - h0) * k); if (o > worst) { worst = o; if (o > rise && !all) return o; } } return worst > rise ? worst : 0; }
+  // A battery's view of the enemy e: [guns that cannot see it, guns, the most the ground stands above a line of sight, x, z of the point it lays its guns on or null].
+  // Each gun looks first at the part of e's line nearest to it. If more than half the guns cannot see that, the battery looks at the two ends, the middle and the quarters of e's
+  // line, nearest first, and lays on the first of them that at least half its guns see: a long line shows over a swell in one place and not in another.
+  // A gun whose ground falls away in front sees over the swells beyond; one behind a crest, or looking at a line behind one, does not. Kept while neither has moved.
+  const gunKept = new Map();
+  function gunView(u, e, all) { const key = u.id + '>' + e.id, m = !all && gunKept.get(key); if (m && m[0] === u.x && m[1] === u.z && m[2] === u.a && m[3] === u.len && m[4] === e.x && m[5] === e.z && m[6] === e.a && m[7] === e.len) return m[8];
+    const g = pieces(u), B = e.e ||= ends(e), ux = B[2] - B[0], uz = B[3] - B[1], l2 = ux * ux + uz * uz; let n = 0, worst = 0, r;
+    for (let i = 0; i < g.length; i += 2) { const t = l2 ? Math.max(0, Math.min(1, ((g[i] - B[0]) * ux + (g[i + 1] - B[1]) * uz) / l2)) : 0, o = over(g[i], g[i + 1], B[0] + ux * t, B[1] + uz * t, RANGE.riseFine, all); if (o) { n++; if (o > worst) worst = o; } }
+    r = [n, g.length / 2, worst, null, null];
+    if (n * 2 > g.length / 2 && l2 > 900) { const c = [0, .25, .5, .75, 1].map(f => [B[0] + ux * f, B[1] + uz * f]).sort((p, q) => Math.hypot(p[0] - u.x, p[1] - u.z) - Math.hypot(q[0] - u.x, q[1] - u.z));
+      for (const [qx, qz] of c) { let k = 0, w = 0; for (let i = 0; i < g.length && k * 2 <= g.length / 2; i += 2) { const o = over(g[i], g[i + 1], qx, qz, RANGE.riseFine, false); if (o) { k++; if (o > w) w = o; } } if (k * 2 <= g.length / 2) { r = [k, g.length / 2, w, qx, qz]; break; } } }
+    if (!all && u.id != null && e.id != null) { if (gunKept.size > 4000) gunKept.clear(); gunKept.set(key, [u.x, u.z, u.a, u.len, e.x, e.z, e.a, e.len, r]); } return r; }
+  // false when the battery cannot see e (or the part of e it can see is out of reach: then o.ok is set to 1); where it lays on another part of e's line than the nearest, o is aimed there
+  function gunLay(u, e, c, o, R) { const v = gunView(u, e); if (v[0] * 2 > v[1]) return false; if (v[3] != null) { o.qx = v[3]; o.qz = v[4]; o.d = Math.hypot(v[3] - c[1], v[4] - c[2]); if (o.d > R) { o.ok = 1; return false; } } return true; }
+  // a battery's arc: true when the point it lays on is more than 60 degrees from square to its line; sets the face of the line that point is on
+  function offArc(o, nx, nz) { const t = ((o.qx - o.px) * nx + (o.qz - o.pz) * nz) / o.d; o.sg = t < 0 ? -1 : 1; return Math.abs(t) < COSG; }
   // ---- buildings and woods ----
   // The buildings in squares of 24 m, each listed in every square within 12 m of it, so that a look every 12 m along a line of sight meets every building on it. The woods as one bit for each 12 m square.
   let gr;
@@ -108,7 +147,7 @@ window.Fire = (() => {
   function look(u, list, R) {
     const out = [], nx = Math.sin(u.a), nz = Math.cos(u.a);
     for (const e of list) { if (e.side === u.side || e.lost) continue; const c = near(u, e), d = c[0], dx = c[3] - c[1], dz = c[4] - c[2], dot = (dx * nx + dz * nz) / (d || 1), o = {id: e.id, d, sg: dot < 0 ? -1 : 1, px: c[1], pz: c[2], qx: c[3], qz: c[4], ok: 0, by: null, see: 1, open: null};
-      if (d > R) o.ok = 1; else if (u.kind !== 2 && d > 25 && Math.abs(dot) < COS) o.ok = 2; else if ((u.kind !== 2 || d < RANGE.can) && (o.by = masked(u, list, c[1], c[2], c[3], c[4]))) o.ok = 3; else if (d > 25 && !sees(c[1], c[2], c[3], c[4], u.kind === 2 ? RANGE.riseGuns : RANGE.rise)) o.ok = 4; else if (d <= R) { const v = view(u, e, c); o.see = v[0]; o.open = v[1]; if (v[0] < RANGE.share) o.ok = 5; }
+      if (d > R) o.ok = 1; else if (u.kind !== 2 && d > 25 && Math.abs(dot) < COS) o.ok = 2; else if ((u.kind !== 2 || d < RANGE.can) && (o.by = masked(u, list, c[1], c[2], c[3], c[4]))) o.ok = 3; else if (d > 25 && !(u.kind === 2 && fine ? gunLay(u, e, c, o, R) : sees(c[1], c[2], c[3], c[4], u.kind === 2 ? RANGE.riseGuns : RANGE.rise))) o.ok = o.ok || 4; else if (u.kind === 2 && o.d > 25 && offArc(o, nx, nz)) o.ok = 2; else if (d <= R) { const v = view(u, e, u.kind === 2 && (o.qx !== c[3] || o.qz !== c[4]) ? [o.d, o.px, o.pz, o.qx, o.qz] : c); o.see = v[0]; o.open = v[1]; if (v[0] < RANGE.share) o.ok = 5; }
       out.push(o); }
     return out.sort((a, b) => a.d - b.d);
   }
@@ -127,5 +166,5 @@ window.Fire = (() => {
   }
   // The list for solve from what the page keeps: now[id] = [lat, lng, angle, length], st[id] = the movement engine's state, units = the battle's unit table.
   const from = (now, st, units) => Object.keys(now).map(id => { const p = now[id], s = st?.[id] || {}, U = units[id]; return {id, side: U[0], kind: U[2] || 0, guns: U[2] === 2 ? U[3] || 0 : 0, x: X(p[1]), z: Z(p[0]), a: p[2] * RAD, len: p[3], moving: !!s.moving, limber: !!s.limber || !!s.lost, lost: !!s.lost, rout: s.rout || 0, form: s.form || 0, skirm: s.skirm || 0, hx: s.moving ? s.hx : 0, hz: s.moving ? s.hz : 0}; });
-  return {RANGE, solve, look, near, masked, sees, wall, view, opens: (r, f) => !r.open || r.open[Math.max(0, Math.min(r.open.length - 1, Math.floor(f * r.open.length)))] === 1, set ground(g) { gr = undefined; if (typeof window !== 'undefined') window.GROUND = g; gen++; }, able, roving, onto, reach, from, set height(f) { height = f; gen++; }, get height() { return height; }, get gen() { return gen; }};
+  return {RANGE, solve, look, near, masked, sees, wall, view, opens: (r, f) => !r.open || r.open[Math.max(0, Math.min(r.open.length - 1, Math.floor(f * r.open.length)))] === 1, set ground(g) { gr = undefined; if (typeof window !== 'undefined') window.GROUND = g; gen++; }, able, roving, onto, reach, from, set height(f) { height = f; gen++; }, get height() { return height; }, set fine(f) { fine = f; gunKept.clear(); gen++; }, get fine() { return fine; }, gunView, pieces, get gen() { return gen; }};
 })();
