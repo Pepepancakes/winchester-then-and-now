@@ -196,7 +196,7 @@ function landscape() {
   tuftAt = null; paintWide();
 }
 async function loadEra() {
-  const [d, f, h] = await Promise.all([fetch('era.json?v=259d5ef1c2').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
+  const [d, f, h] = await Promise.all([fetch('era.json?v=9c56e5a085').then(r => r.json()), pic('fields.png'), pic('hills1860.png')]), c = readGrid(h, NEAR);
   past = {...today, v: today.v.map((v, i) => v + c.v[i])}; past.slope = slopes(past, true);
   const n = near; near = past; era = Era({T, U, H, RAD, clamp, hash, rows}, d, f); near = n; scene.add(era.group); terr = lay(d, era);
   for (const m of era.marks) { m.twin = spots.find(s => s.p.n === m.n); m.el = tagEl('place3', m.n); m.el.onclick = () => ctx.mark(m, geo(m.x, m.z)); }
@@ -854,10 +854,11 @@ function troops(dt, now) {
       // Face the way they are marching, or else the closest enemy.
       let fx = -az, fz = ax, dir = going ? st.hx * fx + st.hz * fz : 0; // across the line
       let foe = 5000, foot = 5000, toFoe = 0; for (const e of list) if (e.side !== o.side) { const d = Math.hypot(e.x - x, e.z - z); if (!e.guns && d < foot) foot = d; if (d < foe) { foe = d; toFoe = (e.x - x) * fx + (e.z - z) * fz; } }
-      if (Math.abs(dir) < .35 && toFoe) dir = toFoe; if (!going && o.r.sg && !o.guns) dir = o.r.sg; // a line that fires fronts its target
+      if (Math.abs(dir) < .35 && toFoe) dir = toFoe; if (!going && o.r.sg && (!o.guns || o.r.fire)) dir = o.r.sg; // a line or a battery that fires fronts its target
       if (dir) u.sgn = Math.sign(dir); fx *= u.sgn; fz *= u.sgn;
       // the men of a line that fires turn toward their target, up to 35 degrees off square (the oblique fire of the drill book); the line itself stays as it is recorded
-      let yaw = Math.atan2(-fx, -fz); if (!going && !o.guns && (o.r.fire || o.r.sk) && !calm) yaw += clamp(short(Math.atan2(-o.r.ax, -o.r.az) - yaw), -.61, .61); u.yaw ??= yaw; let t = short(yaw - u.yaw); u.yaw += Math.abs(t) < .02 || calm || snap ? t : t * Math.min(1, dt * 5); if (Math.abs(t) > .02) marching = true;
+      // the pieces of a battery that fires are turned on their own ground toward what they fire at, up to 60 degrees off square (site/fire.js lets it fire no farther round); limbers and teams stand behind each piece
+      let yaw = Math.atan2(-fx, -fz); if (!going && (o.guns ? o.r.fire && !(st && (st.limber || st.lost)) : o.r.fire || o.r.sk) && !calm) { const lim_ = o.guns ? 1.06 : .61; yaw += clamp(short(Math.atan2(-o.r.ax, -o.r.az) - yaw), -lim_, lim_); } u.yaw ??= yaw; let t = short(yaw - u.yaw); u.yaw += Math.abs(t) < .02 || calm || snap ? t : t * Math.min(1, dt * 5); if (Math.abs(t) > .02) marching = true;
       const cx = cam.position.x - x, cz = cam.position.z - z, along = clamp(cx * ax + cz * az, -len / 2, len / 2), dist = Math.hypot(cx - ax * along, cz - az * along, cam.position.y - Y(x, z));
       // The figures grow with distance so that they can still be seen, but slowly between about 250 m and 1,200 m, where more of the men are drawn instead, each smaller.
       const s0 = dist * (mode === 'ground' ? .0075 : .0062) * cam.fov / (mode === 'ground' ? 58 : 45), s = clamp(s0 < 1.6 ? s0 : s0 < 7.44 ? 1.6 + (s0 - 1.6) * .6 : Math.min(s0, 5.1 + (s0 - 7.44) * 1.141), 1, 42), wideBy = Math.pow(2, Math.round(Math.log2(s) - .25)), gap = (o.guns ? 4.4 : o.cav ? 1.5 : .78) * wideBy, k = o.side + (o.guns ? 'g' : o.cav ? 'c' : ''), mesh = TROOPS[k], cap = mesh.instanceMatrix.count, per = o.guns ? clamp(Math.floor(len / gap) + 1, 2, o.guns) : Math.min(Math.floor((len / gap) / 2) * 2 + 1, o.cav ? 220 : 700);
@@ -1005,6 +1006,8 @@ if (gaps) { CL.fill(0, 0, per * 2); CV.fill(0, 0, per * 2); if (shut) { const mi
 // A battery: guns in a row with their crews, and behind them the limbers with six-horse teams. On the move each gun is hooked to its limber and the team pulls.
 function battery(o, u, {x, z, ax, az, fx, fz, s, per, pitch, k, T0, sp, lim, st, foe}) {
   const near = s < 2.6, right = [Math.cos(u.yaw), -Math.sin(u.yaw)], face = [-Math.sin(u.yaw), -Math.cos(u.yaw)], man = o.side, horse = o.side + 'c', lw = LX && lim ? o.walk : null, gait = lw ? lw.D / (cycle(1, lw.sp > 2.7 ? 16 : 1) * GAITN * s) % 1 : T0 * .95 % 1, legs = lw && !lw.sp ? .01 : 1; if (lim) teamTrot = !lw || lw.sp > 2.7;
+  // flash and smoke go the way the pieces point; the limbers and teams stay square behind the line
+  const lfx = fx, lfz = fz, lyw = Math.atan2(-lfx, -lfz); if (!lim) { fx = face[0]; fz = face[1]; }
   for (let i = 0; i < per; i++) {
     const w = (i - (per - 1) / 2) * pitch + (HT[i] - .5) * .4 * s; let since = o.hot && !lim ? beat(u, i, T0) : 99; const kick = since < .22 ? 1.3 * (1 - (1 - since / .22) ** 2) : since < 1.4 ? 1.3 : since < 3.4 ? 1.3 * (1 - sm01(1.4, 3.4, since)) : 0; // the piece runs back about four feet on its wheels; the crew run it up again by hand
     let gx = x + ax * w, gz = z + az * w, yw = u.yaw;
@@ -1034,7 +1037,7 @@ function battery(o, u, {x, z, ax, az, fx, fz, s, per, pitch, k, T0, sp, lim, st,
       else if (c === 4) { const tr = sm01(.4, 1.3, since) * (1 - sm01(3.4, 4, since)), aim = sm01(8.8, 9.3, since) * (1 - sm01(10.4, 10.9, since)), in_ = Math.max(tr, aim); side = mix(.9, tr > aim ? 0 : .25, in_); back = mix(3, tr > aim ? kick + 2.95 : 2.7, in_); if (in_ > .8) pose = 7; }
       else { side = -1.7; if (since < 1) { back = 9; pose = 9; } else if (since < 6) { back = 9 - 7.4 * (since - 1) / 5; pose = 8; ph = (9 - back) / (LX ? cycle(0, 1) : 1) % 1; } else if (since < 7.2) { back = 1.6; side = -1.5; pose = 9; } else if (since < 11) { back = 1.6 + 7.4 * (since - 7.2) / 3.8; deg = 180; pose = 8; ph = LX ? (9 - back) / cycle(0, 1) % 1 : back / 1 % 1; } else { back = 9; pose = 9; } }
       at(side, back, man, deg, pose, ph, seed, how); });
-    if (near) { at(0, 19.2, 'limber', 0); for (let p = 0; p < 3; p++) for (const e of [-1, 1]) at(e * .55, 17 - p * 2.9, horse, 0, e < 0 ? 5 : 6, 0, HT[i * 6 + p * 2 + e + 3], 0); }
+    if (near) { const atL = (side, back, kind, pose, chance, how) => { const px = gx + (-lfz * side - lfx * back) * s, pz = gz + (lfx * side - lfz * back) * s; place1(kind, px, Y(px, pz), pz, spin.setFromAxisAngle(UPV, lyw), s, pose, 0, chance, how); }; atL(0, 19.2, 'limber', 0, 0); for (let p = 0; p < 3; p++) for (const e of [-1, 1]) atL(e * .55, 17 - p * 2.9, horse, e < 0 ? 5 : 6, HT[i * 6 + p * 2 + e + 3], 0); }
   }
 }
 function newUnit(id, o, bt) {
@@ -1385,7 +1388,7 @@ let lookOn = false;
 function newLook(v, q) {
   lookOn = !!v; dirty = true;
   if (!v) { if (look) { look.off(); look = null; } return Promise.resolve(false); }
-  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=259d5ef1c2'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
+  lookWait ||= ['post.js', 'look-models.js', 'look.js'].reduce((p, f) => p.then(() => new Promise((y, n) => { const s = document.createElement('script'); s.src = f + '?v=9c56e5a085'; s.onload = y; s.onerror = n; document.head.append(s); })), Promise.resolve());
   return lookWait.then(() => { if (!lookOn) return false; lookObj ||= window.Look(lookKit()); look = lookObj; look.on(q); dirty = true; return true; }).catch(e => { console.warn(e); lookOn = false; look = null; lookWait = null; if (gfx.want === 'auto') kept('gfx-auto', 'classic'); return false; });
 }
 gfxSel.onchange = () => setGfx(gfxSel.value);
